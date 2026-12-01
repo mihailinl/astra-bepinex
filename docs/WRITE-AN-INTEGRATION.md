@@ -404,6 +404,35 @@ part:
 - **Declare a stop tool**: a `low` tool with `stops = true` that ends all of this work. The catalogue
   refuses a manifest with `game` tools and no such tool.
 
+#### What Astra already gives the game agent
+
+While your game runs, the person's chat is in the game mode and Astra's **game agent** answers. It
+is the same game companion Astra is in ANY game of the person's Games list, with an integration or
+without one. Your integration adds to it and never replaces it. Build on what is there, the way a
+plugin's page builds on Astra's UI kit instead of drawing its own controls:
+
+| Astra already has | so your integration does not |
+|---|---|
+| Her persona (the person's own settings), and **the person's role and instructions for this game** ("you are my huskarl, call me jarl") with a "No spoilers" switch, on the game's row in Games | give her a name, a personality or a role in your skill |
+| **The campaign's notes** (`campaign_note_save`, `campaign_notes_search`): kept per game on the person's machine, the newest in every prompt, shown and deleted on the game's row | ship a memory, a "what happened" save file or a "remember" tool |
+| **A screenshot** when the person asks about their screen (`take_screenshot`, taken at once, with no question to the person) | describe the screen in your context, or add a screenshot tool |
+| **The game's wiki**: your `-knowledge` falls back to it when you ship no knowledge base, after the person's Allow | scrape a wiki into your tools or your knowledge |
+| **The handoff** (`ask_astra`) to the ordinary assistant for anything outside the game: a reminder, the browser, a file | add a tool that reaches the computer |
+| **Built-in phrases and saved commands** ("next track"), answered before the model | add a music or an app tool |
+
+Yours to add is what only your code can know or do:
+
+- your **tools**: reading the game, acting in it (above);
+- your **context** and **events**: the facts of the game now;
+- your **skill** (`[integration.link] skill`, a Markdown file): what those facts mean and when to use
+  each tool, in the game's terms. The person's role is read after it and wins where the two differ,
+  and the notes are Astra's: the skill never says "remember" or "keep notes";
+- an optional **knowledge base** (`knowledge`): your own guides to the game.
+
+The person's profile and the notes belong to the game, not to your integration: they are the same
+with it installed, uninstalled or replaced by another. The contract is AstraPlugins
+`spec/games/link-v1.md` §5 ("The game agent") and `spec/games/manifest.md` §2.6 (`skill`).
+
 ### When your code throws
 
 If one of your callbacks throws, or returns a player or a position that is not a finite number, the
@@ -614,7 +643,8 @@ release without them:
   foundation the avatar bridge's `${bridge_token}`.
 
 If your integration uses `Link` (§5), declare it in `[integration.link]`: its tools with their
-`params` and `result` schemas and `danger`, its event words, its `context` schema. AstraPlugins
+`params` and `result` schemas and `danger`, its event words, its `context` schema, and its `skill`
+and `knowledge` when it has them ([what they are for](#what-astra-already-gives-the-game-agent)). AstraPlugins
 `spec/games/manifest.md` §2.6 is the contract and `spec/games/link-v1.md` §6 the schema profile.
 Astra shows the declaration on the Workshop's sheet before anyone installs it, and grants nothing it
 does not name. Without the table, `Link` stays off.
@@ -856,6 +886,9 @@ astra.CaptureWhile("climbing", "climb", () => MyPlayer.Animator);
 - [ ] The game has no anti-cheat; `anti_cheat = "none"`.
 - [ ] In multiplayer she follows YOUR player.
 - [ ] Only raw facts as parameters, listed in your README.
+- [ ] With `Link`: the skill is about your tools and the game's facts. No persona, role or
+      "remember" in it, and no memory or screenshot tool of your own
+      ([§5](#what-astra-already-gives-the-game-agent)).
 - [ ] No game files and no decompiled code in your repository or your zip.
 - [ ] `GameDir` empty: the release builds in CI from public inputs.
 - [ ] `packages.lock.json` committed; `<AstraVersion>` names the foundation your zip bundles.
