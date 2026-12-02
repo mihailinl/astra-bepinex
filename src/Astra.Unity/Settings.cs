@@ -24,6 +24,7 @@ namespace Astra.Unity
         public ConfigEntry<float> FollowStart;
         public ConfigEntry<float> TeleportDistance;
         public ConfigEntry<float> MaxSpeed;
+        public ConfigEntry<float> RoamRadius;
         public ConfigEntry<string> GroundLayers;
 
         public ConfigEntry<float> DepthBias;
@@ -36,6 +37,7 @@ namespace Astra.Unity
         public ConfigEntry<bool> Shadows;
 
         public ConfigEntry<bool> PictureAge;
+        public ConfigEntry<bool> FollowLog;
 
         /// <summary>The player's value if they changed it from the foundation's default, else the
         /// integration's default when it set one, else the foundation's. <c>EqualityComparer&lt;T&gt;.Default</c>
@@ -60,10 +62,11 @@ namespace Astra.Unity
                 Scale = c.Bind("Astra", "Scale", 1f, "Her size in this game's world (1 = her own height in metres)."),
                 PlayerObject = c.Bind("Follow", "PlayerObject", "",
                     "Name of the GameObject she follows. Empty = automatic (this game's integration, else the nearest object tagged Player, else the camera)."),
-                KeepDistance = c.Bind("Follow", "KeepDistance", 1.6f, "How close to you she comes (game units)."),
-                FollowStart = c.Bind("Follow", "FollowStart", 3.5f, "How far you may walk off before she follows."),
+                KeepDistance = c.Bind("Follow", "KeepDistance", 1.6f, "Her personal space: she never comes closer to you on her own (game units)."),
+                FollowStart = c.Bind("Follow", "FollowStart", 3.5f, "How far you may walk off before she comes along (while you stand, she may roam as far as RoamRadius + 1)."),
                 TeleportDistance = c.Bind("Follow", "TeleportDistance", 30f, "Beyond this (or stuck for 2 s) she appears near you instead of running."),
                 MaxSpeed = c.Bind("Follow", "MaxSpeed", 7f, "Her top speed (game units per second)."),
+                RoamRadius = c.Bind("Follow", "RoamRadius", 5f, "How far from you she wanders on her own while you stand still (game units). 0 = she stays where she stopped."),
                 GroundLayers = c.Bind("Follow", "GroundLayers", "",
                     "Comma-separated layer names she walks on and bumps into. Empty = this game's integration, else every layer that raycasts."),
 
@@ -86,6 +89,8 @@ namespace Astra.Unity
                     "Let this game's own lights cast her shadow (a copy of her body that only casts shadows, never drawn)."),
                 PictureAge = c.Bind("Diagnostics", "PictureAge", false,
                     "Every 10 s while she is drawn, log how old her picture was when shown (game frames and ms since its camera was sent) and how far the camera had turned and moved since: what she lags or doubles by. For testers."),
+                FollowLog = c.Bind("Diagnostics", "Follow", false,
+                    "Log what the stock follower decides: every 5 s her mode, your distance and pace; each stroll and why none was found. For testers."),
             };
         }
     }

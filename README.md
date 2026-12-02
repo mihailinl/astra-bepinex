@@ -99,7 +99,7 @@ change the DEFAULTS; a value you change here always wins:
 | General | `Toggle` | `F8` | show/hide key (games with the legacy input manager) |
 | Astra | `Scale` | `1` | her size in this game's world |
 | Follow | `PlayerObject` | *(auto)* | the GameObject she follows; auto = the game's integration, else the nearest object tagged `Player`, else the camera |
-| Follow | `KeepDistance` / `FollowStart` / `TeleportDistance` / `MaxSpeed` | 1.6 / 3.5 / 30 / 7 | how she follows |
+| Follow | `KeepDistance` / `FollowStart` / `TeleportDistance` / `MaxSpeed` / `RoamRadius` | 1.6 / 3.5 / 30 / 7 / 5 | how she follows: her personal space, how far you walk off before she comes along, when she appears instead, her top speed, how far she wanders while you stand (0 = never) |
 | Follow | `GroundLayers` | *(all)* | layers she walks on and bumps into |
 | Picture | `DepthBias` / `DepthSoftness` | 0.03 / 0.02 | the depth test, in metres |
 | Picture | `ColourSpace` | `auto` | `linear`/`gamma` if she looks too dark or washed out |
@@ -108,6 +108,7 @@ change the DEFAULTS; a value you change here always wins:
 | Picture | `BeforeTransparents` | `auto` | with BeforePostProcessing: `before` = drawn before the game's transparent objects (particles, glass, water in front of her cover her), `after` = over all of them (0.6.1); `auto` = before, unless a Built-in game runs its own effects there |
 | Picture | `SendLight` | `true` | light her with the game's sun |
 | Diagnostics | `PictureAge` | `false` | every 10 s, log how old her picture is when shown (game frames and ms) and how far the camera turned and moved meanwhile: for a report when she lags or shakes |
+| Diagnostics | `Follow` | `false` | every 5 s, log what the stock follower decides (her mode, your distance and pace), each stroll she takes and why none was found: for a report when she will not move or keeps too close |
 | Connection | `Port` / `Token` / `RingPath` | 25600 / — / auto | only if you changed Astra's |
 
 ## A game where she should do better → an integration

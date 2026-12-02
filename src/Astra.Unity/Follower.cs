@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: MIT
-using System;
-using System.Collections.Generic;
-using System.Runtime.CompilerServices;
-using Astra.Bridge;
 using Astra.Sdk;
 using UnityEngine;
 
@@ -10,11 +6,23 @@ namespace Astra.Unity
 {
     /// <summary>
     /// The stock BRAIN: a companion that keeps near the player through the GAME's own physics —
-    /// Unity's colliders are the same in every Unity game, so this needs no per-game code. She stays
-    /// put while you are close, walks after you when you go (to a spot beside you, never between you
-    /// and a camera that follows you), slides along walls, steps up and down, falls off ledges, and
-    /// appears near you when you are far or she is stuck. An integration's brain may call it for the
-    /// frames it has nothing better to do (<see cref="FrameContext.Default"/>).
+    /// Unity's colliders are the same in every Unity game, so this needs no per-game code. It is a
+    /// companion, not a shadow:
+    /// <list type="bullet">
+    /// <item>while you stand, she stays where she is however you look around — and every few seconds
+    /// she wanders off to a spot near you (more often one you can see), looks around, and turns back
+    /// to you (<see cref="FollowSettings.RoamRadius"/>);</item>
+    /// <item>when you walk off, she comes along BESIDE you, on the side she is on, sometimes a little
+    /// ahead, sometimes a little behind — never in your back, where a first-person player cannot see
+    /// her and a third-person camera looks through her; she paces you instead of chasing a point;</item>
+    /// <item>she never comes closer than <see cref="FollowSettings.KeepDistance"/> on her own;</item>
+    /// <item>she slides along walls, steps up and down, falls off ledges, and appears near you (in
+    /// front of you at a side first) when you are far or she is stuck.</item>
+    /// </list>
+    /// Why (the owner, PEAK, 2026-12-02): she used to keep a spot a step behind and beside you that
+    /// turned with your LOOK, so looking at her sent her round to your back, and she matched your
+    /// every step at 1.6 m. An integration's brain may call this for the frames it has nothing better
+    /// to do (<see cref="FrameContext.Default"/>).
     /// </summary>
     sealed class FollowBrain : IBrain
     {
@@ -24,12 +32,45 @@ namespace Astra.Unity
         const float StepUp = 0.45f;   // her capsule starts this high, so a stair or a kerb never blocks her
         const float StepDown = 0.6f;  // she follows the ground this far down before she counts as falling
         const float Skin = 0.02f;
+        /// <summary>The player counts as going somewhere above this pace (units per second)…</summary>
+        const float Walking = 0.8f;
+        /// <summary>…held this long (a step aside or a turn on the spot is not a walk).</summary>
+        const float WalkingFor = 0.35f;
 
+        enum Mode { Idle, Follow, Roam }
+
+        // Randomness that never touches UnityEngine.Random: a game may seed and replay that one.
+        readonly System.Random rng = new System.Random();
+
+        Mode mode;
         Vector3 vel;
-        bool following, havePlayer;
-        float airTime, stuckTime;
-        Vector3 lastPlayer, playerVel;
+        bool havePlayer;
+        float airTime, stuckTime, walking;
+        // The player's velocity, from where the feet were at least SampleEvery ago — never frame to
+        // frame: a physics-driven body (PEAK's ragdoll scouts) jitters by centimetres a frame, which
+        // at 120 FPS read as walking, and she never thought you stood still (2026-12-02).
+        const float SampleEvery = 0.15f;
+        Vector3 sampleAt, playerVel;
+        float sampleAge;
+        // Where she looks while she stands: your feet, smoothed, so a step of yours turns her
+        // gently instead of swinging her bearing.
+        Vector3 lookAt;
         int lastFrame = -10;
+
+        /// <summary>Set by the driver: say what she decides ([Diagnostics] Follow).</summary>
+        internal bool Verbose;
+        internal System.Action<string> Note;
+        float statusIn, failNoteIn;
+
+        // Idle: how long until she roams; how long she keeps looking where she looked.
+        float idleLeft = 3f, lookAroundLeft;
+        bool turning;
+        // Roam: where to, how fast, for how long at most.
+        Vector3 roamTo;
+        float roamSpeed, roamLeft;
+        // Follow: the place beside you she keeps (angle off your heading, distance, which side),
+        // re-picked every few seconds so she drifts ahead and back like someone walking with you.
+        float tripAngle, tripDistance, tripLeft, side = 1;
 
         public void Step(FrameContext f)
         {
@@ -46,13 +87,27 @@ namespace Astra.Unity
             var ahead = Horizontal(player.Forward);
             if (ahead == Vector3.zero) ahead = Horizontal(f.Camera.transform.forward);
             if (ahead == Vector3.zero) ahead = Vector3.forward;
-            if (!havePlayer) lastPlayer = target;
+            if (!havePlayer)
+            {
+                sampleAt = lookAt = target;
+                sampleAge = 0;
+            }
             havePlayer = true;
-            playerVel = Vector3.Lerp(playerVel, (target - lastPlayer) / dt, 1 - Mathf.Exp(-dt * 8));
-            lastPlayer = target;
+            sampleAge += dt;
+            if (sampleAge >= SampleEvery)
+            {
+                playerVel = Vector3.Lerp(playerVel, (target - sampleAt) / sampleAge, 0.6f);
+                sampleAt = target;
+                sampleAge = 0;
+            }
+            lookAt = Vector3.Lerp(lookAt, target, 1 - Mathf.Exp(-dt * 3));
+            var moving = new Vector3(playerVel.x, 0, playerVel.z);
+            float pace = moving.magnitude;
+            walking = pace > Walking ? walking + dt : 0;
 
             var toPlayer = target - her.Position;
-            float flat = new Vector3(toPlayer.x, 0, toPlayer.z).magnitude;
+            var flatToPlayer = new Vector3(toPlayer.x, 0, toPlayer.z);
+            float flat = flatToPlayer.magnitude;
             // Too far, stuck, or far above/below a player who STANDS (one mid-jump or mid-climb lands
             // somewhere first — a brain that knows the game handles that); and whatever the player
             // does, never a fall out of the world: more than the teleport distance below or above,
@@ -66,38 +121,199 @@ namespace Astra.Unity
                 return;
             }
 
-            // Follow with hysteresis: she starts when you are FollowStart away, and walks to a spot
-            // BESIDE you — on the side she is already on, a little behind. Standing, she stays put
-            // however you look around.
-            if (!following && flat > s.FollowStart) following = true;
+            // She comes along when you WALK AWAY past FollowStart; while you stand she may be as far
+            // as her roaming takes her (plus a step) before she comes back.
+            bool goingAway = walking > WalkingFor && Vector3.Dot(moving, flatToPlayer) > 0;
+            float leash = Mathf.Max(s.FollowStart, s.RoamRadius + 1f);
+            if (mode != Mode.Follow && flat > (goingAway ? s.FollowStart : leash)) StartFollow(s);
+
             var want = Vector3.zero;
-            if (following)
+            float accel = 10f;
+            switch (mode)
             {
-                var moving = new Vector3(playerVel.x, 0, playerVel.z);
-                var dir = moving.magnitude > 1f ? moving.normalized : ahead;
-                var right = new Vector3(dir.z, 0, -dir.x);
-                float side = Vector3.Dot(her.Position - target, right) >= 0 ? 1 : -1;
-                var spot = target + right * (side * s.KeepDistance * 0.8f) - dir * (s.KeepDistance * 0.6f);
-                var toSpot = new Vector3(spot.x - her.Position.x, 0, spot.z - her.Position.z);
-                float d = toSpot.magnitude;
-                if (d < 0.25f && moving.magnitude < 0.3f) following = false;
-                else if (d > 1e-3f)
-                    want = toSpot / d * Mathf.Min(s.MaxSpeed, Mathf.Max(d * 1.5f, moving.magnitude));
+                case Mode.Follow:
+                    want = FollowVelocity(s, target, moving, pace, flatToPlayer, flat, dt);
+                    break;
+                case Mode.Roam:
+                    want = RoamVelocity(her, dt);
+                    accel = 5f;
+                    break;
+                default:
+                    Idle(f, pace, dt);
+                    break;
             }
-            var horizontal = Vector3.MoveTowards(new Vector3(vel.x, 0, vel.z), want, 10f * dt);
+
+            var horizontal = Vector3.MoveTowards(new Vector3(vel.x, 0, vel.z), want, accel * dt);
             var moved = Slide(f, horizontal * dt);
-            stuckTime = horizontal.magnitude > 0.5f && moved.magnitude < 0.1f * horizontal.magnitude * dt ? stuckTime + dt : 0;
+            bool blocked = horizontal.magnitude > 0.5f && moved.magnitude < 0.1f * horizontal.magnitude * dt;
+            // Stuck while following: she soon appears near you. Stuck while roaming: the stroll ends.
+            stuckTime = blocked && mode == Mode.Follow ? stuckTime + dt : 0;
+            if (blocked && mode == Mode.Roam) roamLeft = Mathf.Min(roamLeft, 0.4f);
             her.Position += moved;
             vel = new Vector3(moved.x / dt, vel.y, moved.z / dt);
             Ground(f, dt);
             her.Airborne = airTime > 0.12f;
 
-            // Face where she goes; standing, turn toward you once you are well off to her side.
+            // Face where she goes. Standing, she turns to you — from a little way off once you are
+            // well to her side, close by (you came up to her) to your face almost at once — and
+            // then all the way round, toward your smoothed position: turning only past 35° and
+            // stopping AT 35° made her twitch left and right when you stood at her (PEAK,
+            // 2026-12-02). After a stroll she looks around a moment first, unless you are near.
             float speed = new Vector3(vel.x, 0, vel.z).magnitude;
-            var face = speed > 0.3f ? new Vector3(vel.x, 0, vel.z) : new Vector3(toPlayer.x, 0, toPlayer.z);
-            if (face.sqrMagnitude > 1e-4f && (speed > 0.3f || Vector3.Angle(her.Facing, face) > 35f))
-                her.Facing = Vector3.RotateTowards(her.Facing, face.normalized, 4.7f * dt, 0f);
+            var toLook = new Vector3(lookAt.x - her.Position.x, 0, lookAt.z - her.Position.z);
+            var face = speed > 0.3f ? new Vector3(vel.x, 0, vel.z) : toLook;
+            bool near = flat < Mathf.Max(2.5f, s.KeepDistance * 1.5f);
+            if (near) lookAroundLeft = 0;
+            if (speed > 0.3f) turning = false;
+            else if (toLook.magnitude < 0.35f) turning = false; // you stand in her: no bearing to keep
+            else
+            {
+                float off = Vector3.Angle(her.Facing, face);
+                if (!turning && off > (near ? 12f : 35f) && lookAroundLeft <= 0) turning = true;
+                else if (turning && off < 3f) turning = false;
+            }
+            if (face.sqrMagnitude > 1e-4f && (speed > 0.3f || turning))
+                her.Facing = Vector3.RotateTowards(her.Facing, face.normalized, (near ? 3.5f : 4.7f) * dt, 0f);
+
+            if (Verbose && (statusIn -= dt) <= 0)
+            {
+                statusIn = 5f;
+                Note?.Invoke($"{mode}: you {flat:0.0} away, your pace {pace:0.00}, {(airTime > 0 ? $"in the air {airTime:0.0} s" : "on the ground")}, roams in {Mathf.Max(0, idleLeft):0.0} s (RoamRadius {s.RoamRadius:0.#})");
+            }
         }
+
+        void StartFollow(FollowSettings s)
+        {
+            if (Verbose) Note?.Invoke($"follow: you went off ({mode})");
+            mode = Mode.Follow;
+            PickTrip(s);
+        }
+
+        /// <summary>A new place beside you: 50° (a little ahead) to 105° (a little behind) off your
+        /// heading, between her personal space and 70% of the way to FollowStart.</summary>
+        void PickTrip(FollowSettings s)
+        {
+            float near = Mathf.Max(s.KeepDistance * 1.15f, 1f);
+            float far = Mathf.Max(near + 0.3f, Mathf.Lerp(s.KeepDistance, s.FollowStart, 0.7f));
+            tripAngle = Range(50f, 105f);
+            tripDistance = Range(near, far);
+            tripLeft = Range(3f, 7f);
+        }
+
+        Vector3 FollowVelocity(FollowSettings s, Vector3 target, Vector3 moving, float pace,
+            Vector3 flatToPlayer, float flat, float dt)
+        {
+            tripLeft -= dt;
+            if (tripLeft <= 0) PickTrip(s);
+            var towardPlayer = flatToPlayer / Mathf.Max(flat, 1e-3f);
+            if (pace < Walking)
+            {
+                // You stopped: she walks up to about where she would walk beside you and stops there,
+                // wherever around you that is. No place that turns with your look.
+                float stopAt = tripDistance + 0.5f;
+                if (flat <= stopAt)
+                {
+                    BeginIdle(lookAround: false);
+                    return Vector3.zero;
+                }
+                return towardPlayer * Mathf.Min(s.MaxSpeed, 1.2f + (flat - stopAt) * 1.5f);
+            }
+            // You walk: she keeps her place beside you, on the side she is on (switching only once
+            // she is clearly on the other — you turned round), pacing you and closing the gap.
+            var dir = moving / pace;
+            var right = new Vector3(dir.z, 0, -dir.x);
+            if (Vector3.Dot(-flatToPlayer, right) * side < -0.5f) side = -side;
+            var spot = target + Quaternion.AngleAxis(side * tripAngle, Vector3.up) * dir * tripDistance;
+            var toSpot = spot - (target - flatToPlayer);
+            toSpot.y = 0;
+            var want = moving + toSpot * 1.2f;
+            // Inside her personal space she never heads toward you: round you, not through you.
+            float closer = Vector3.Dot(want, towardPlayer);
+            if (flat < s.KeepDistance && closer > 0) want -= towardPlayer * closer;
+            return Vector3.ClampMagnitude(want, s.MaxSpeed);
+        }
+
+        void Idle(FrameContext f, float pace, float dt)
+        {
+            lookAroundLeft -= dt;
+            if (f.Follow.RoamRadius <= 0 || airTime > 0) return;
+            // Roam only while you stand about: you walking within her leash is no time to wander.
+            if (pace > Walking) idleLeft = Mathf.Max(idleLeft, 1.5f);
+            idleLeft -= dt;
+            if (idleLeft > 0) return;
+            if (PickRoam(f)) mode = Mode.Roam;
+            else idleLeft = Range(1f, 2.5f);
+        }
+
+        void BeginIdle(bool lookAround)
+        {
+            mode = Mode.Idle;
+            turning = false;
+            idleLeft = Range(3f, 8f);
+            lookAroundLeft = lookAround ? Range(0.8f, 2.5f) : 0;
+        }
+
+        /// <summary>A spot to stroll to: around you, out of your personal space, within
+        /// RoamRadius, more often where you are looking; ground she can walk to (no steeper than
+        /// about 30° from where she stands — a mountain is a slope; nothing solid between).</summary>
+        bool PickRoam(FrameContext f)
+        {
+            var s = f.Follow;
+            var her = f.Her.Position;
+            var player = f.Player.Value.Feet;
+            var look = Horizontal(f.Camera.transform.forward);
+            if (look == Vector3.zero) look = Vector3.forward;
+            float near = Mathf.Max(s.KeepDistance * 1.2f, 1f);
+            if (s.RoamRadius <= near) return false;
+            int tooNear = 0, noGround = 0, steep = 0, blocked = 0;
+            for (int i = 0; i < 12; i++)
+            {
+                float angle = rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
+                var dir = Quaternion.AngleAxis(angle, Vector3.up) * look;
+                var at = player + dir * Range(near, s.RoamRadius);
+                float across = new Vector3(at.x - her.x, 0, at.z - her.z).magnitude;
+                if (across < 1.5f) { tooNear++; continue; }
+                // The ground is looked for over the height a 30° slope climbs on the way there.
+                float rise = Mathf.Max(1.2f, across * 0.6f);
+                if (!f.GroundBelow(new Vector3(at.x, her.y + rise + 0.5f, at.z), 2 * rise + 0.5f, out var ground)) { noGround++; continue; }
+                if (Mathf.Abs(ground.point.y - her.y) > rise) { steep++; continue; }
+                var from = her + Vector3.up * 1.2f;
+                var path = ground.point + Vector3.up * 1.2f - from;
+                if (f.Raycast(from, path, path.magnitude, out var wall))
+                {
+                    blocked++;
+                    if (Verbose && blocked == 1) Note?.Invoke($"roam: a spot {across:0.0} away is behind '{wall.collider.name}' (layer {LayerMask.LayerToName(wall.collider.gameObject.layer)}) {wall.distance:0.0} on");
+                    continue;
+                }
+                roamTo = ground.point;
+                roamSpeed = Range(1.1f, 1.9f);
+                roamLeft = 10f;
+                if (Verbose) Note?.Invoke($"roam: off to a spot {across:0.0} away ({Vector3.Distance(roamTo, player):0.0} from you)");
+                return true;
+            }
+            if (Verbose && (failNoteIn -= 1) <= 0)
+            {
+                failNoteIn = 3;
+                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {blocked} blocked)");
+            }
+            return false;
+        }
+
+        Vector3 RoamVelocity(Her her, float dt)
+        {
+            roamLeft -= dt;
+            var to = new Vector3(roamTo.x - her.Position.x, 0, roamTo.z - her.Position.z);
+            float d = to.magnitude;
+            if (d < 0.3f || roamLeft <= 0)
+            {
+                if (Verbose) Note?.Invoke(d < 0.3f ? "roam: there" : $"roam: given up {d:0.0} short (stuck or slow)");
+                BeginIdle(lookAround: true);
+                return Vector3.zero;
+            }
+            return to / d * Mathf.Min(roamSpeed, 0.4f + d * 1.2f);
+        }
+
+        float Range(float a, float b) => a + (float)rng.NextDouble() * (b - a);
 
         /// <summary>Move her capsule by <paramref name="step"/>, sliding along what it meets.</summary>
         Vector3 Slide(FrameContext f, Vector3 step)
@@ -146,20 +362,24 @@ namespace Astra.Unity
             }
         }
 
-        /// <summary>A spot near the player she can stand on (behind first, then around); only when
-        /// there is none at all, the player's own feet.</summary>
+        /// <summary>A spot near the player she can stand on (in front at a side first:
+        /// <see cref="FrameContext.TrySpotNear"/>); only when there is none at all, the player's own
+        /// feet. She arrives facing the player.</summary>
         void Teleport(FrameContext f, Vector3 target, Vector3 ahead)
         {
             var her = f.Her;
-            f.TrySpotNear(target, ahead, f.Follow.KeepDistance, out var at);
+            var s = f.Follow;
+            float distance = Mathf.Max(s.KeepDistance * 1.3f, Mathf.Lerp(s.KeepDistance, s.FollowStart, 0.5f));
+            f.TrySpotNear(target, ahead, distance, out var at);
             her.Position = at;
-            her.Facing = ahead;
+            var back = Horizontal(target - at);
+            her.Facing = back == Vector3.zero ? ahead : back;
             her.Placed = true;
             her.Airborne = false;
             vel = Vector3.zero;
-            following = false;
             stuckTime = 0;
             airTime = 0;
+            BeginIdle(lookAround: false);
         }
 
         /// <summary><see cref="FrameContext.Hold"/>: stay put, obey gravity, turn toward a point.</summary>
@@ -169,7 +389,7 @@ namespace Astra.Unity
             if (dt <= 0 || !f.Her.Placed) return;
             // Not a Step: the next Step sees the gap and reseeds what it knows of the player.
             vel.x = vel.z = 0;
-            following = false;
+            mode = Mode.Idle;
             Ground(f, dt);
             f.Her.Airborne = airTime > 0.12f;
             var face = lookAt - f.Her.Position;
@@ -182,9 +402,12 @@ namespace Astra.Unity
         {
             havePlayer = false;
             playerVel = Vector3.zero;
-            following = false;
+            walking = 0;
             stuckTime = 0;
             vel.x = vel.z = 0;
+            // Standing already, she keeps her countdown to a stroll: a brain that takes a frame now
+            // and then must not keep her from ever roaming.
+            if (mode != Mode.Idle) BeginIdle(lookAround: false);
         }
 
         /// <summary>Shared with <see cref="DefaultPlayer"/>: an object's forward, flattened (zero
