@@ -123,6 +123,7 @@ namespace Astra.Unity
                 // Constant for the component's life: assigned once (M5), not a new delegate every
                 // RunFrame.
                 frame.HoldImpl = follow.Hold;
+                follow.Note = m => log.LogInfo("follow: " + m);
                 if (!string.IsNullOrEmpty(settings.Toggle.Value))
                 {
                     try { toggle = (KeyCode)Enum.Parse(typeof(KeyCode), settings.Toggle.Value.Trim(), true); }
@@ -327,8 +328,10 @@ namespace Astra.Unity
                 FollowStart = Settings.Pick(settings.FollowStart, d?.FollowStart),
                 TeleportDistance = Settings.Pick(settings.TeleportDistance, d?.TeleportDistance),
                 MaxSpeed = Settings.Pick(settings.MaxSpeed, d?.MaxSpeed),
+                RoamRadius = Settings.Pick(settings.RoamRadius, d?.RoamRadius),
             };
             frame.Default = follow;
+            follow.Verbose = settings.FollowLog.Value;
             frame.Ignore = ignore;
             frame.Params.Clear();
 

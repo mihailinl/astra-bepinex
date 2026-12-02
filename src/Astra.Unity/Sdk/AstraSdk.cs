@@ -328,8 +328,10 @@ namespace Astra.Sdk
         /// <summary>
         /// A spot about <paramref name="distance"/> from <paramref name="feet"/> where she can stand:
         /// walkable ground within a metre of the feet's height, nothing solid between it and the
-        /// player's chest. Tried behind first, then the sides, then in front. False when there is none
-        /// (a pinnacle, a narrow ledge) — never "the player's own feet".
+        /// player's chest. Tried in front at a side first (where a first-person player sees her and a
+        /// third-person camera does not look through her), then the sides, then straight ahead, then
+        /// behind. False when there is none (a pinnacle, a narrow ledge) — never "the player's own
+        /// feet".
         /// </summary>
         public bool TrySpotNear(Vector3 feet, Vector3 forward, float distance, out Vector3 spot)
         {
@@ -351,7 +353,9 @@ namespace Astra.Sdk
             return false;
         }
 
-        static readonly float[] SpotAngles = { 0, 40, -40, 80, -80, 120, -120, 180 };
+        // Degrees from straight BEHIND the player (180 = straight ahead). Behind came first until
+        // 2026-12-02: in PEAK (first person) she kept appearing in the player's back.
+        static readonly float[] SpotAngles = { 140, -140, 110, -110, 80, -80, 180, 40, -40, 0 };
 
         /// <summary>
         /// Keep her where she stands for this frame, but obey gravity: on the ground she stays on it,
@@ -371,6 +375,9 @@ namespace Astra.Sdk
         public float FollowStart;
         public float TeleportDistance;
         public float MaxSpeed;
+        /// <summary>How far from the player she wanders on her own while the player stands still
+        /// (0 = she stays where she stopped).</summary>
+        public float RoamRadius;
     }
 
     /// <summary>Defaults an integration sets for its game (null = the foundation's own default).</summary>
@@ -385,6 +392,8 @@ namespace Astra.Sdk
         public float? FollowStart;
         public float? TeleportDistance;
         public float? MaxSpeed;
+        /// <summary>See <see cref="FollowSettings.RoamRadius"/>.</summary>
+        public float? RoamRadius;
         /// <summary>Comma-separated layer names she walks on and bumps into.</summary>
         public string GroundLayers;
         /// <summary>The same as a layer MASK, for a game that keeps its own (wins over

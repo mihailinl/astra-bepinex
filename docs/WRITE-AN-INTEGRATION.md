@@ -231,7 +231,7 @@ from.
 |---|---|
 | `Scale` | her size in this world (1 = her own height in metres) |
 | `MatchPlayerHeight` | her height as a fraction of `PlayerInfo.Height`; wins over `Scale` when the height is known |
-| `KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed` | how she follows |
+| `KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius` | how she follows (`RoamRadius`: how far she wanders while the player stands; 0 = never) |
 | `GroundLayers` | comma-separated layer names she walks on and bumps into |
 | `GroundMask` | the same as a layer mask; wins over `GroundLayers` |
 | `DepthBias`, `DepthSoftness` | the depth test, in metres |
@@ -250,10 +250,10 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Her` | where she is; the brain writes it |
 | `Params`, `Cues` | raw facts and cues (below) |
 | `Default` | the stock follower |
-| `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`) |
+| `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius`) |
 | `GroundMask` | the layers she walks on |
 | `Raycast`, `CapsuleCast`, `GroundBelow` | physics queries that skip the player's own colliders and triggers |
-| `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: behind first, then the sides, then in front; false when there is none |
+| `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: in front at a side first, then the sides, then straight ahead, then behind; false when there is none |
 | `Hold(lookAt)` | stay where she is under gravity, turned toward `lookAt` |
 
 | `Her` | |
