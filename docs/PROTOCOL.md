@@ -1,6 +1,6 @@
 # The Astra game bridge protocol
 
-> This page is synced from the engine's BRIDGE.md on 2026-11-18. The engine that implements the
+> This page is synced from the engine's BRIDGE.md on 2026-12-08. The engine that implements the
 > protocol (astra-avatar-engine) keeps the source of truth; `tools/check-protocol-sync.sh` compares
 > this copy with it whenever the engine is checked out beside this repository.
 
@@ -114,6 +114,9 @@ is refused (browsers are not allowed in); native clients do not send one.
  "lamps":[{"pos":[x,y,z],"range":8,"color":[r,g,b],"intensity":12.5,"spot":{"dir":[x,y,z],"cos":[0.9,0.97]},"held":false}],
  "ambientSrc":"global","open":0.4,"suns":[{"dir":[x,y,z],"color":[r,g,b],"intensity":0.3,"visible":1.0}],
  "look":{"floor":0.2,"ceiling":1.4},"fog":{"color":[r,g,b],"mode":"exp","density":0.1}}
+{"t":"wear","id":"mc/iron_helmet","tint":"#c0c0c0","at":{"pos":[0,0.01,0],"rot":[0,0,0],"scale":1.0}}
+{"t":"unwear","id":"mc/iron_helmet"}         // or {"t":"unwear","all":true}
+{"t":"outfit","name":"mc/iron_armor"}         // put on a pack's named set (§Wearing things)
 ```
 
 - **`hello`'s `client`** — a stable id for your mod (`<foundation>/<game>`, e.g. `astra-unity/PEAK`):
@@ -420,8 +423,11 @@ state her set does not have), `cue_wrong_pack` (a cue whose `set` is not the set
 declined), `clip_refused` (a `clip_ready` whose clip was not taken — `why` says why) and
 `text_slots_full` (a `text` writing a 17th slot — refused), `not_in_game` (a `play`, `trigger`
 or `resume` sent before your first `cam` — dropped, she is still on the desktop) and
-`bone_unknown` (a `hello.bones` name that is no humanoid bone — not streamed); `name` is what
-you sent (the parameter, the state, the cue's name, the file, the slot, the bone), cut to 64 printable
+`bone_unknown` (a `hello.bones` name that is no humanoid bone — not streamed), and for what you put
+on her (§Wearing things) `accessory_unknown` (no such pack, item or outfit, or a pack that does not
+read), `accessory_cap` (past what a game may have on her), `bone_missing` (her body lacks the item's
+bone) and `accessory_refused` (its file did not load); `name` is what
+you sent (the parameter, the state, the cue's name, the file, the slot, the bone, the id), cut to 64 printable
 characters
 — a `clip_refused`'s file to 128, so it comes back whole — and `why` (only on a code that needs it)
 at most 200. Each distinct `code` + `name` comes once per connection, and at most 16 in all — print
@@ -450,9 +456,74 @@ as an empty list. The words today:
 | `capture-live` | the engine sends the `capture` message (the owner's switch, while you play) to a hello whose `caps` listed `capture` |
 | `want` | `hello.want` — the ring is made (or, at a later hello, grown) for the picture size you name |
 | `bones` | `hello.bones` — the pose of up to 8 of her bones in every slot (flag 256); the reply's `bones` lists them |
+| `wear` | `wear` / `unwear` / `outfit` — accessory-pack items put on her by id (§Wearing things) |
 
 A new optional message or field gets its own word in the engine release that acts on it — the
 game's fog is `light.fog`.
+
+### Wearing things
+
+A game can put things ON her — armour, a hat, a backpack — that she wears in the game, toon-shaded
+like her, casting shadows, riding her bones as she moves. You ship them in an **accessory pack**
+beside your animation pack (`accessories/<pack>/accessories.toml` plus the `.glb`/`.vrm` files it
+names — [`INTEGRATION-PACKS.md`](INTEGRATION-PACKS.md)), and put them on BY ID while you play. You never send a path.
+Send these only when the hello reply's `caps` lists `wear`.
+
+```json
+{"t":"wear","id":"mc/iron_helmet"}
+{"t":"wear","id":"mc/iron_helmet","tint":"#c0c0c0","at":{"pos":[0,0.01,0],"rot":[0,5,0],"scale":1.05}}
+{"t":"unwear","id":"mc/iron_helmet"}
+{"t":"unwear","all":true}
+{"t":"outfit","name":"mc/iron_armor"}
+```
+
+- **`id`** is `<pack>/<item>`: the pack's folder name and the item's `id` in its
+  `accessories.toml`, each `[a-z0-9._-]`, 1–64 characters. `outfit`'s **`name`** is `<pack>/<outfit>`
+  — an `[[outfits]]` row. A malformed message (an id that is not `<pack>/<item>`, a bad tint, an `at`
+  out of range) is answered with an `error`; whether the pack, the item and her bone exist is told as
+  a `warn` (below), never an `error`.
+- **`tint`** (optional) `"#rrggbb"`: the colour the item's tintable materials (its `tint` list in the
+  pack; every material when the pack lists none) are multiplied by — in light and in shadow. Leave it
+  out for the authored colours; white leaves them as they are. Wearing a worn item again with a new
+  tint or `at` replaces it.
+- **`at`** (optional) `{pos, rot, scale}`: a nudge for THIS body, on top of the fitted placement —
+  `pos` in metres in her bone's frame (+Y up, +Z her front) and `rot` in degrees (Euler XYZ) are
+  ADDED, `scale` MULTIPLIES. Items are authored on `builtin:nayu` and fitted to any other body by its
+  own proportions ([`INTEGRATION-PACKS.md`](INTEGRATION-PACKS.md), "Fit on any body"); `at` is for what is left.
+- **`outfit`** REPLACES what you had on her with the outfit's items. `unwear` with `"all":true` takes
+  off everything you put on.
+- **What she wears of yours lasts as long as your session.** When you close, crash, lose the
+  connection or your token, every item you put on comes off by itself. Nothing you put on is saved.
+  Her own accessories (the owner's, from Studio) and Astra's are separate layers — you can neither
+  see nor remove them.
+- **Before your first `cam`** your wears are held, in order, and put on as she enters the game (an
+  `unwear all` before then forgets them).
+- **Caps per session**: at most **16** items on at once, **200 000** vertices in all; each file at
+  most **16 MiB**, **600 000** indices, **32** embedded pictures and **16 777 216** picture pixels
+  (counted from the file before anything is decoded). Over a cap the wear is refused
+  (`accessory_cap`) and what is on stays. Your items are one layer whatever name your `hello` gives:
+  a second `hello` under another name still owns, and can take off, what the first put on.
+- **Warnings** (to a hello whose `caps` lists `warn`): `accessory_unknown` (no such pack, item or
+  outfit, or the pack's `accessories.toml` does not read — `why` says which), `accessory_cap`,
+  `bone_missing` (her body has no such bone: a VRM without toes, say), `accessory_refused` (the file
+  is not a model the engine can load). `name` is the id you sent.
+
+```json
+{"t":"warn","code":"accessory_unknown","name":"mc/iron_helmt","why":"pack 'mc' has no item 'iron_helmt'"}
+```
+
+**Her key bones, for things you draw yourself.** Anything you would rather draw in your own world —
+a cape, wings, a sword in her hand — rides her pose through `hello.bones` (above, and *The frame
+ring*): name up to 8 bones and every frame slot carries their world pose, in lockstep with her
+picture. Her head, chest, hips, legs and feet:
+
+```json
+{"t":"hello","v":1,"client":"astra-fabric/minecraft","integration":"astra.mc","caps":["warn"],
+ "bones":["head","chest","hips","leftUpperLeg","rightUpperLeg","leftFoot","rightFoot","rightHand"]}
+```
+
+Use `chest`, not `upperChest`, unless you know her body has one (a VRM 0.x body often has none: the
+bone then comes with flags 0).
 
 ### What Astra is told
 
@@ -676,16 +747,24 @@ engine that shipped field 25 reported that older key WITHOUT decoding `per_profi
 set and refused every game — the daemon cannot tell that engine apart from one that understands
 `per_profile`, so the capability moved to a key only the latter reports, and the old key is no
 longer sent at all), and Astra sends a MANAGED message (`per_profile: true`) to no engine that does not. The message
-carries `per_profile` (field 2) alongside the map: Astra cannot mint per-profile tokens yet, so
-until it can, it sends `{per_profile: false}` — the engine's old rule stands and `tokens` is
-ignored. `per_profile` defaults to `false` (the proto3 default), so an older Astra, or one that
+carries `per_profile` (field 2) alongside the map: until every installed profile has its own token,
+Astra sends `{per_profile: false}` — the engine's old rule stands for every token the message does
+not list, and **a token it lists admits** as its integration, never asked about (an engine built after 2026-12-04: a
+game started with Astra's Play button carries its profile's token, and is let in before the rest of
+the estate is migrated; an older engine ignores the rows). `per_profile` defaults to `false` (the proto3 default), so an older Astra, or one that
 never sends the message at all, means exactly the same thing. Once a `per_profile: true` message
 has arrived the engine is MANAGED for the rest of the process; a later `per_profile: false` is
 ignored (one warn line) — once managed, managed until the engine restarts. Then, once managed:
 
-- a `hello` is let in only when the sha256 of its `token` is in the map; otherwise it is answered
-  `error` with a sentence you can show the player ("start the game from Astra (Games)…") and may
-  retry. A refused hello on a connection that already HOLDS her (a re-hello) lets her go: the
+- a `hello` is let in BY ITS TOKEN only when the sha256 of its `token` is in the map. Any other
+  hello (no token, an unlisted one) is left to the owner's consent (§Consent below): asked about,
+  then let in by his yes — as NO integration (only a token names one: no capture inbox, no
+  declared parameters, no game packs; its commands are filed under `unlisted:<client>`). With no
+  consent table — the owner switched asking off — it is answered `error` with a sentence you can show
+  the player ("start the game from Astra (Games)…") and may retry: a managed engine never lets a
+  tokenless game in unasked;
+- a token Astra listed and then took back (a withdrawn integration, an uninstalled game whose mod
+  stays) is refused outright, never asked about — whatever the owner once answered for its client. A refused hello on a connection that already HOLDS her (a re-hello) lets her go: the
   `error`, then the socket closes;
 - a refused re-hello on a connection that holds her closes the session in EVERY mode — the old
   install-wide-token rule below included (before 0.2.8 it kept her and refused your commands until
@@ -697,7 +776,7 @@ ignored (one warn line) — once managed, managed until the engine restarts. The
   logged) — and everything keyed by integration follows it: the capture inbox, the stored
   `params` declaration, the game packs, the source your parameters are kept under;
 - an EMPTY map in a `per_profile: true` message means "Astra manages tokens and none is valid":
-  every `hello` is refused (never confuse this with `per_profile: false`, which means Astra does
+  no `hello` is let in by a token (the owner's consent still decides) (never confuse this with `per_profile: false`, which means Astra does
   not manage tokens yet — the old rule, not a refusal);
 - a token Astra revokes (an uninstall, a revoked profile) drops a game holding her AT ONCE — within
   a read tick (50 ms): an `error` saying why, the socket closed, her slot released. A game let in

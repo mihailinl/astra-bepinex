@@ -772,14 +772,21 @@ The launcher is open source: [astra-game-launcher](https://github.com/mihailinl/
 
 ## 12. Your own animations and the game's
 
-**An animation pack for your game (coming: engine side done, launcher pending).** An integration
-will be able to ship an animation pack (an `.astrapack`: a zip of a pack, marked as yours, with an id,
-a version and your game in its `games` list). Your `astra-gi.toml` will place it with a new
-destination, `${astra_pack_inbox}`, which the launcher will resolve to the player's pack inbox for
-your integration. The engine imports it, uses it only while your game holds her, and keeps the
-player's own edits apart from your pack, so your updates never overwrite them. Today the launcher
-does not know `${astra_pack_inbox}`, and it refuses a manifest that names a placeholder it does not
-know. Do not ship one yet.
+**An animation pack for your game.** An integration can ship an animation pack (an `.astrapack`: a
+zip of a pack, marked as yours, with an id, a version and your game in its `games` list). Your
+`astra-gi.toml` places it with the destination `${astra_pack_inbox}`, which the launcher (0.5 and
+newer) resolves to the player's pack inbox for your integration, from Astra 0.2.8:
+
+```toml
+[[files]]
+from = "packs/your-moves.astrapack"
+to   = "${astra_pack_inbox}/"
+```
+
+The engine imports it, uses it only while your game holds her, and keeps the player's own edits apart
+from your pack, so your updates never overwrite them. Only `.astrapack` files go there, straight in the
+folder, and each one's `animpack.toml` names `uid = "<your integration id>/<name>"`. An older Astra
+refuses a manifest that names a placeholder it does not know, so state the version your release needs.
 
 **Capturing the game's own animation (SDK 0.8.0).** Your game already animates its player climbing,
 swimming, dancing. The foundation can sample that animation while one of your raw facts is true and
@@ -880,6 +887,36 @@ astra.CaptureWhile("climbing", "climb", () => MyPlayer.Animator);
 - **Local only.** A captured clip is the game's animation: it never leaves the player's machine.
   Astra refuses to export a pack that holds one. Never put captured clips (or the game's animations
   any other way) in your repository or your zip.
+
+### Things she can wear
+
+**Needs Astra 0.2.9** (launcher 0.8.0). Your game can put things ON her while it plays: armour, a hat,
+a backpack. You ship them as an **accessory pack**, and the game puts them on by id.
+
+- **What to ship.** A folder `accessories/<pack>/` in your repository: an `accessories.toml` that lists
+  the items (each names a bone and a model) and the `.glb` / `.vrm` files it names, nothing else. Pick
+  a pack id that names your integration (`mc`, `peak`) and keep it. The format, the fitting to any body
+  and an example are in [`INTEGRATION-PACKS.md`](INTEGRATION-PACKS.md).
+- **The manifest.** One `[[files]]` entry places the folder at `<user root>/accessories/<pack>/`:
+
+  ```toml
+  [[files]]
+  from = "accessories/mc/**"
+  to   = "${astra_accessories}/mc/"
+  ```
+
+  A folder the player or another integration already owns is refused; uninstalling your integration
+  removes yours. The catalogue entry needs `min_astra = "0.2.9"` (the placeholder is
+  [specified here](https://github.com/mihailinl/AstraPlugins/blob/master/spec/games/manifest.md)).
+- **In the game.** Over the bridge, once the hello reply's `caps` lists `wear`: `{"t":"wear","id":"mc/iron_helmet"}`
+  puts an item on, `{"t":"unwear","id":"mc/iron_helmet"}` (or `"all":true`) takes it off, and
+  `{"t":"outfit","name":"mc/iron_armor"}` replaces what you had on her with a named set from the pack.
+  `wear` also takes a `tint` and an `at` nudge for one body. Refusals come back as `warn` messages
+  (`accessory_unknown`, `accessory_cap`, `bone_missing`, `accessory_refused`). Details:
+  [`PROTOCOL.md`](PROTOCOL.md), "Wearing things".
+- **It all comes off when the game leaves.** What a game puts on her lives in memory for that session:
+  gone when the game closes, crashes or loses its token, never saved, and never touching her own
+  accessories. At most 16 items and 200 000 vertices at once.
 
 ## 13. Before you publish
 

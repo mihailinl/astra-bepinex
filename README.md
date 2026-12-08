@@ -42,7 +42,8 @@ Astra's engine draws her; the game does not need to know how. The plugin:
    own depth buffer both ways, reprojected to the camera of the moment so a fast turn does not
    ghost.
 
-Everything goes over the documented **game-bridge protocol** ([`docs/PROTOCOL.md`](docs/PROTOCOL.md)):
+Everything goes over the documented **game-bridge protocol** ([`docs/PROTOCOL.md`](docs/PROTOCOL.md); the animation and accessory packs a game ships are
+[`docs/INTEGRATION-PACKS.md`](docs/INTEGRATION-PACKS.md)):
 a WebSocket on `127.0.0.1` and a shared-memory frame ring. Nothing here is Unity-specific in the
 protocol — `src/Astra.Bridge.Core` is a plain .NET Standard 2.0 library any .NET mod can use.
 
