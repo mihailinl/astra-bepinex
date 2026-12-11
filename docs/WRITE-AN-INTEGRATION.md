@@ -269,6 +269,26 @@ A seat in a vehicle is `Her.Anchor = "hips"`, `Her.Up` set to the seat's up, and
 `Cues.Play("seat")`. PEAK's `MountainBrain` is a full example: she waits under a wall while you
 climb and leaps up after you.
 
+### How she walks: `Gait`
+
+A brain that walks her itself (along a path, to a cart, into a fight) walks her by `Gait`, the law
+the stock follower walks by: she picks up speed gently (a walk gently, a sprint harder), slows down
+quicker, turns at speed in an arc, and never runs past the speed she wants. A constant speed from
+her first step reads as a teleport at a walking pace.
+
+```csharp
+Gait gait = Gait.Standing(f.Her.Facing);   // when the walk starts
+// every frame, toward the next corner of the path (stopping only at its last):
+var step = gait.Walk(f.Her.Position, corner, 2.5f, f.DeltaTime, stopThere: isLast);
+f.Her.Position += step;                    // or slide it along the game's colliders first
+if (gait.Speed > 0.05f)
+    f.Her.Facing = Vector3.RotateTowards(f.Her.Facing, gait.Direction, 4.7f * f.DeltaTime, 0f);
+```
+
+`Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
+to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the
+horizontal plane is the gait's: her height (ground, gravity, a fall) stays the brain's.
+
 ### Animation by name: `Cues`
 
 `astra.Cues` and `f.Cues` send a cue with the next frame:
