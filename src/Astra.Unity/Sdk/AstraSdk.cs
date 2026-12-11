@@ -99,6 +99,7 @@ namespace Astra.Sdk
         internal Func<Camera> CameraLocator;
         internal Func<Camera, bool> ExtraCamera;
         internal IBrain Brain;
+        internal IPathHint PathHint;
         internal Func<Light> Sun;
         internal float? LookFloor, LookCeiling;
         internal readonly List<Action<FrameContext>> FrameHandlers = new List<Action<FrameContext>>();
@@ -175,6 +176,19 @@ namespace Astra.Sdk
         public GameIntegration UseBrain(IBrain brain)
         {
             Brain = brain;
+            return this;
+        }
+
+        /// <summary>
+        /// The way across this game's level (<see cref="IPathHint"/>): the follower then walks round walls
+        /// and through doors instead of straight at you, and gives up sooner (in her puff) where there is no
+        /// way. A game with Unity's baked navigation mesh: <c>UsePathHint(PathHints.NavMesh)</c>. None by
+        /// default: she walks straight, as she always has. Your brain reads it as
+        /// <see cref="FrameContext.Paths"/>.
+        /// </summary>
+        public GameIntegration UsePathHint(IPathHint hint)
+        {
+            PathHint = hint;
             return this;
         }
 
@@ -306,6 +320,9 @@ namespace Astra.Sdk
         public Cues Cues { get; }
         /// <summary>The stock follower, for a brain that delegates the ordinary frames to it.</summary>
         public IBrain Default { get; internal set; }
+        /// <summary>The way across the level the integration registered (<see cref="GameIntegration.UsePathHint"/>),
+        /// null when none: for a brain that walks her itself.</summary>
+        public IPathHint Paths { get; internal set; }
         /// <summary>The layers she walks on and bumps into.</summary>
         public int GroundMask { get; internal set; }
         /// <summary>The effective settings (the player's, else the integration's defaults).</summary>

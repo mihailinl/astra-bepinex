@@ -37,6 +37,7 @@ Write an integration when the game needs knowledge only code can have:
 | The camera she is drawn into is wrong (an untagged camera, a spectator or vehicle camera). | `UseCamera` |
 | She is too small or too big for this world. | `Defaults.Scale` or `Defaults.MatchPlayerHeight` |
 | Where she stands needs the game's rules: you climb, swim, drive. | `UseBrain` |
+| She walks into walls and door frames on her way to you (rooms, corridors). | `UsePathHint` |
 | The game has states her animations could react to (crouching, underwater, afraid). | `OnFrame` with `f.Params`, and `DeclareParam` |
 | The game animates its player doing something she could do too (climbing, dancing). | `CaptureWhile` ([§12](#12-your-own-animations-and-the-games)) |
 | A game event deserves a gesture. | `Cues` |
@@ -288,6 +289,23 @@ if (gait.Speed > 0.05f)
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the
 horizontal plane is the gait's: her height (ground, gravity, a fall) stays the brain's.
+
+### The way round walls: `UsePathHint`
+
+Going straight at you, the follower slides along a wall it meets, and in a level of rooms she presses
+into door frames until she is put near you in her puff. Give her the way across the level and she
+walks round walls and through doors; on open ground, where the way is straight, nothing changes.
+
+```csharp
+astra.UsePathHint(PathHints.NavMesh);   // the game's own baked NavMesh, if it has one (Mono games)
+```
+
+Or your own `IPathHint`: `TryPath(from, to, corners)` fills the corners from `from` to `to` (or the
+walkable spot nearest it) and returns false when there is no way. It is asked a few times a second at
+most. With no way, a hint that throws, or a jump on the way, she walks straight as before; with no way
+to you while she is held up, or a way round longer than twice the teleport distance, she goes to you in
+her puff. A brain that walks her itself reads the hint as `f.Paths`, and `NavPath` (Mono games) has the
+NavMesh queries behind it: `Find`, `Floor`, `Straight`, `Explain`.
 
 ### Animation by name: `Cues`
 
