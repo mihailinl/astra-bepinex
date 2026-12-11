@@ -73,7 +73,12 @@ namespace Astra.Unity
         Mode mode;
         Vector3 vel;
         bool havePlayer;
-        float airTime, stuckTime, walking;
+        float airTime, walking;
+        // Held up: her headway over the last seconds she meant to go (Astra.Bridge.Headway holds the law
+        // and its reasons), and what her step last met, for the log.
+        readonly Headway headway = new Headway();
+        Collider stoppedBy;
+        float heldNoteIn;
         // The player's velocity, from where the feet were at least SampleEvery ago — never frame to
         // frame: a physics-driven body (PEAK's ragdoll scouts) jitters by centimetres a frame, which
         // at 120 FPS read as walking, and she never thought you stood still (2026-12-02).
@@ -172,16 +177,18 @@ namespace Astra.Unity
                 Teleport(f, target, ahead); // she appears in her puff
                 return;
             }
-            // With a path hint, also: no way to you while she follows and is held up (rather than 2 s
-            // pressed into a wall), or a way round to you more than twice the teleport distance long (a
-            // stroll's way round only ends the stroll, below).
-            bool noWay = mode == Mode.Follow && paths.NoWayFor > PathLaw.NoWayFor && stuckTime > 0.25f;
+            // Held up while she follows: her steps got her under a quarter of their way for 2 s (a wall, a
+            // bush she shuffles in; Headway). With a path hint, also: no way to you while she follows and
+            // is held up (rather than 2 s pressed into a wall), or a way round to you more than twice the
+            // teleport distance long (a stroll's way round only ends the stroll, below).
+            bool stuck = headway.HeldUp(Headway.TeleportAfter, out float heldFor, out float stepped, out float got) && mode == Mode.Follow;
+            bool noWay = mode == Mode.Follow && paths.NoWayFor > PathLaw.NoWayFor && headway.HeldUp(Headway.NoWayAfter);
             float round = mode == Mode.Follow && paths.Bent ? paths.Remaining(her.Position) : 0;
             if (flat > s.TeleportDistance || Mathf.Abs(toPlayer.y) > s.TeleportDistance
-                || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuckTime > 2f || airTime > 3f
+                || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuck || airTime > 3f
                 || noWay || round > PathLaw.LongerThan * s.TeleportDistance)
             {
-                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, stuck {stuckTime:0.0} s, in the air {airTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}");
+                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, {(stuck ? $"held up (her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, against {StoppedBy}), " : "")}in the air {airTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}");
                 f.Cues.Trigger("teleport_out");
                 vanishLeft = Vanish;
                 doneLeft = 0; // an arrival still settling: its teleport_done would cut this puff short
@@ -233,6 +240,8 @@ namespace Astra.Unity
             gait.Step(want, dt);
             var horizontal = gait.Velocity;
             var moved = Slide(f, horizontal * dt);
+            // How far her step got her: after the colliders, before what she gives up on purpose below.
+            headway.Add(dt, wantFlat, horizontal.x * dt, horizontal.z * dt, moved.x, moved.z);
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away).
             float nearer = Vector3.Dot(new Vector3(moved.x, 0, moved.z), towardYou);
             if (personal < s.KeepDistance && nearer > 0)
@@ -241,12 +250,16 @@ namespace Astra.Unity
                 gait.Speed = new Vector3(moved.x, 0, moved.z).magnitude / dt;
                 gait.Change = Mathf.Min(gait.Change, 0);
             }
-            bool blocked = horizontal.magnitude > 0.5f && moved.magnitude < 0.1f * horizontal.magnitude * dt;
             // Up against a wall her stride is the wall's: no speed builds up into it.
-            if (blocked) gait.Speed = Mathf.Min(gait.Speed, new Vector3(moved.x, 0, moved.z).magnitude / dt + 0.5f);
-            // Stuck while following: she soon appears near you. Stuck while roaming: the stroll ends.
-            stuckTime = blocked && mode == Mode.Follow ? stuckTime + dt : 0;
-            if (blocked && mode == Mode.Roam) roamLeft = Mathf.Min(roamLeft, 0.4f);
+            Headway.Lean(ref gait.Speed, ref gait.Change, horizontal.magnitude * dt, new Vector3(moved.x, 0, moved.z).magnitude, dt);
+            // Held up while strolling: the stroll ends (while following: her puff, above).
+            if (mode == Mode.Roam && headway.HeldUp(Headway.StrollEndsAfter)) roamLeft = Mathf.Min(roamLeft, 0.4f);
+            // Getting under half her steps' way for a second or more: say so, before any puff.
+            if (Verbose && mode == Mode.Follow && heldFor >= 1f && got < 0.5f * stepped && (heldNoteIn -= dt) <= 0)
+            {
+                heldNoteIn = 0.5f;
+                Note?.Invoke($"held up: her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, you {flat:0.0} away, against {StoppedBy}");
+            }
             her.Position += moved;
             vel = new Vector3(moved.x / dt, vel.y, moved.z / dt);
             Ground(f, dt);
@@ -287,8 +300,10 @@ namespace Astra.Unity
         {
             if (Verbose) Note?.Invoke($"follow: you went off ({mode})");
             mode = Mode.Follow;
-            // A stroll's way (and its no-way) is not the way to you: asked afresh this frame.
+            // A stroll's way (and its no-way, and how held up she was on it) is not the way to you: asked
+            // afresh this frame.
             paths.Reset();
+            headway.Reset();
             PickTrip(s);
         }
 
@@ -356,7 +371,11 @@ namespace Astra.Unity
             if (pace > Walking) idleLeft = Mathf.Max(idleLeft, 1.5f);
             idleLeft -= dt;
             if (idleLeft > 0) return;
-            if (PickRoam(f)) mode = Mode.Roam;
+            if (PickRoam(f))
+            {
+                mode = Mode.Roam;
+                headway.Reset();
+            }
             else idleLeft = Range(1f, 2.5f);
         }
 
@@ -364,6 +383,7 @@ namespace Astra.Unity
         {
             mode = Mode.Idle;
             paths.Reset();
+            headway.Reset();
             turning = false;
             idleLeft = Range(3f, 8f);
             lookAroundLeft = lookAround ? Range(0.8f, 2.5f) : 0;
@@ -445,6 +465,7 @@ namespace Astra.Unity
                 if (!f.CapsuleCast(p1, p2, Radius, dir, len + Skin, out var hit))
                     return moved + step;
                 float free = Mathf.Max(0, hit.distance - Skin);
+                stoppedBy = hit.collider;
                 moved += dir * free;
                 var n = new Vector3(hit.normal.x, 0, hit.normal.z);
                 if (n.sqrMagnitude < 1e-6f) break;
@@ -454,6 +475,11 @@ namespace Astra.Unity
             }
             return moved;
         }
+
+        /// <summary>What her step last met, for the log (a bush she should walk through shows its layer
+        /// here: that layer leaves the integration's ground mask).</summary>
+        string StoppedBy => stoppedBy == null ? "nothing"
+            : $"'{stoppedBy.name}' (layer {LayerMask.LayerToName(stoppedBy.gameObject.layer)})";
 
         /// <summary>Stick to the ground below her, or fall.</summary>
         void Ground(FrameContext f, float dt)
@@ -494,7 +520,8 @@ namespace Astra.Unity
             her.Airborne = false;
             vel = Vector3.zero;
             gait = Gait.Standing(her.Facing);
-            stuckTime = 0;
+            headway.Reset();
+            stoppedBy = null;
             airTime = 0;
             vanishLeft = 0;
             paths.Reset();
@@ -528,7 +555,8 @@ namespace Astra.Unity
             paths.Reset();
             playerVel = Vector3.zero;
             walking = 0;
-            stuckTime = 0;
+            // ...and so is how held up she was: another brain's frames are no part of her walk.
+            headway.Reset();
             vel.x = vel.z = 0;
             gait.Stop();
             // Standing already, she keeps her countdown to a stroll: a brain that takes a frame now
