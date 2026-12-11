@@ -51,22 +51,25 @@ namespace Astra.Bridge
         }
 
         /// <summary>From her place (<paramref name="hx"/>, <paramref name="hz"/>): past every corner she is
-        /// already at — the first a hint gives is usually where she stands — or already past along the leg
-        /// after it, near it (her gait's arc swings wider than <see cref="Pass"/> at speed, and she was
-        /// pulled back to the corner until the path was asked again: ea's review of #20).</summary>
+        /// already at — the first a hint gives is usually where she stands — or already beyond, near it,
+        /// along the leg that led to it (her gait's arc swings wider than <see cref="Pass"/> at speed, and
+        /// she was pulled back to the corner until the path was asked again: ea's review of #20). Along the
+        /// leg IN, not the leg out: a little inside the turn, short of the corner, is "along the leg out"
+        /// too, and she cut across into the door's jamb.</summary>
         internal void Advance(float hx, float hz)
         {
-            while (Index < xs.Count - 1 && (Flat(hx, hz, Index) < Pass || PastAlongNext(hx, hz))) Index++;
+            while (Index < xs.Count - 1 && (Flat(hx, hz, Index) < Pass || Overshot(hx, hz))) Index++;
         }
 
-        bool PastAlongNext(float hx, float hz)
+        bool Overshot(float hx, float hz)
         {
-            if (Flat(hx, hz, Index) > OvershotWithin) return false;
-            float nx = xs[Index + 1] - xs[Index], nz = zs[Index + 1] - zs[Index];
-            return (hx - xs[Index]) * nx + (hz - zs[Index]) * nz > 0;
+            // The first corner is where she stood when the path was asked: no leg in, Pass covers it.
+            if (Index == 0 || Flat(hx, hz, Index) > OvershotWithin) return false;
+            float ix = xs[Index] - xs[Index - 1], iz = zs[Index] - zs[Index - 1];
+            return (hx - xs[Index]) * ix + (hz - zs[Index]) * iz > 0;
         }
 
-        /// <summary>A corner she has gone past along the next leg counts as passed within this of it.</summary>
+        /// <summary>A corner she has gone beyond along the leg in counts as passed within this of it.</summary>
         internal const float OvershotWithin = 1f;
 
         /// <summary>The way to the corner she heads for: a unit direction and how far, horizontally.</summary>
@@ -150,12 +153,12 @@ namespace Astra.Bridge
         /// <see cref="CornerLeast"/> for a turn back (about a walk for a right angle, a doorway's).</summary>
         internal const float CornerTop = 3f, CornerLeast = 0.5f;
 
-        /// <summary>Whether to ask for the path again.</summary>
         /// <summary>A stroll whose way round (<paramref name="round"/>) is more than twice the straight line
         /// to its spot (<paramref name="straight"/>), and a metre: not worth walking; the stroll ends (it
         /// never sends her to you in her puff: ea's review of #20).</summary>
         internal static bool StrollTooFarRound(float round, float straight) => round > LongerThan * straight + 1f;
 
+        /// <summary>Whether to ask for the path again.</summary>
         internal static bool Ask(float sinceAsked, float goalMoved, bool corners) =>
             !corners || sinceAsked >= AskEvery || goalMoved > AskMoved;
 

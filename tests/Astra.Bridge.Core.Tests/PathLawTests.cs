@@ -81,11 +81,22 @@ public class PathLawTests
         // 0.6 m off (4, 0), but already up along the leg to (4, 4).
         p.Advance(4.5f, 0.35f);
         Assert.Equal(2, p.Index);
-        // Short of it, not past along the next leg: still heading for it.
+        // Swung wide on the outside: beyond it along the way in, though not yet up the leg out.
+        var w = Path(0, 0, 0, 4, 0, 0, 4, 0, 4);
+        w.Advance(0, 0);
+        w.Advance(4.1f, -0.6f);
+        Assert.Equal(2, w.Index);
+        // Short of it: still heading for it.
         var q = Path(0, 0, 0, 4, 0, 0, 4, 0, 4);
         q.Advance(0, 0);
         q.Advance(3.3f, -0.2f);
         Assert.Equal(1, q.Index);
+        // 0.9 m short of a doorway's corner and 0.2 m inside the turn: not passed — she would cut
+        // across into the jamb (ea's review of #20).
+        var d = Path(0, 0, 0, 4, 0, 0, 4, 0, 4);
+        d.Advance(0, 0);
+        d.Advance(3.1f, 0.2f);
+        Assert.Equal(1, d.Index);
     }
 
     [Fact]
