@@ -96,8 +96,8 @@ change the DEFAULTS; a value you change here always wins:
 
 | section | key | default | |
 |---|---|---|---|
-| General | `Enabled` | `true` | show her |
-| General | `Toggle` | `F8` | show/hide key (games with the legacy input manager) |
+| General | `Enabled` | `true` | Astra in this game. `false` lets her go: Astra on the desktop takes her back, and Astra started for games only closes after 8 s |
+| General | `Toggle` | `F8` | hides and shows her (games with the legacy input manager). While she is hidden the game keeps her, so the key brings her back at once |
 | Astra | `Scale` | `1` | her size in this game's world |
 | Follow | `PlayerObject` | *(auto)* | the GameObject she follows; auto = the game's integration, else the nearest object tagged `Player`, else the camera |
 | Follow | `KeepDistance` / `FollowStart` / `TeleportDistance` / `MaxSpeed` / `RoamRadius` | 1.6 / 3.5 / 30 / 7 / 5 | how she follows: her personal space, how far you walk off before she comes along, when she appears instead, her top speed, how far she wanders while you stand (0 = never) |
