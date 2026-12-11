@@ -19,9 +19,9 @@ namespace Astra.Unity
         readonly PathCursor cursor = new PathCursor();
         readonly List<Vector3> corners = new List<Vector3>();
         readonly List<Vector3> scratch = new List<Vector3>();
-        Vector3 askedFor;
+        Vector3 askedFor, edgeFailedFor;
         float sinceAsked = float.MaxValue, idleAskIn;
-        bool have, threw;
+        bool have, threw, edgeFailed;
 
         /// <summary>How long the hint has found no way to where she is going (0 while it has one).</summary>
         internal float NoWayFor { get; private set; }
@@ -38,6 +38,7 @@ namespace Astra.Unity
             cursor.Clear();
             sinceAsked = float.MaxValue;
             idleAskIn = 0;
+            edgeFailed = false;
             NoWayFor = 0;
         }
 
@@ -69,13 +70,14 @@ namespace Astra.Unity
         /// <summary>
         /// How far she is from <paramref name="goal"/> to walk: the way's length when it bends round
         /// something, else <paramref name="flat"/> (the straight line). Asks the hint at once when the way it
-        /// holds leads somewhere else: deciding she was near you by the way to her old place beside you, the
-        /// straight line through a wall counted, and she stopped behind it (live check 2026-12-12).
+        /// holds leads anywhere else (<see cref="PathLaw.AwayMoved"/>; her place beside you is a metre or more
+        /// from you): deciding she was near you by the way to her old place beside you, the straight line
+        /// through a wall counted, and she stopped behind it (live check 2026-12-12).
         /// </summary>
         internal float Away(FrameContext f, Vector3 her, Vector3 goal, float flat, Action<string> note)
         {
             if (f.Paths == null) return flat;
-            if (sinceAsked == float.MaxValue || Flat(goal - askedFor) > PathLaw.AskMoved) Refresh(f, her, goal, note);
+            if (sinceAsked == float.MaxValue || Flat(goal - askedFor) > PathLaw.AwayMoved) Refresh(f, her, goal, note);
             return Bent ? Mathf.Max(flat, Remaining(her)) : flat;
         }
 
@@ -130,9 +132,13 @@ namespace Astra.Unity
         /// <see cref="PathLaw.EdgeRadii"/> round it, nearest first) that she reaches and from which the goal
         /// is in plain sight by the game's own colliders — the ones her step meets
         /// (<see cref="FrameContext.Raycast"/>), so never through a thin wall. <see cref="corners"/> then ends
-        /// with the goal itself: the last leg is an ordinary straight step.</summary>
+        /// with the goal itself: the last leg is an ordinary straight step. A ring point the goal is hidden
+        /// from is passed over before any path is asked (a ray costs far less than a path), and a search that
+        /// found nothing is not made again until the goal has moved (you on a crate, in a nook out of sight:
+        /// 16 paths and 32 rays every half second were frame drops on a weak PC; ea's review of #20).</summary>
         bool ToEdge(FrameContext f, Vector3 her, Vector3 goal)
         {
+            if (edgeFailed && Flat(goal - edgeFailedFor) <= PathLaw.AskMoved) return false;
             float best = float.MaxValue;
             foreach (float r in PathLaw.EdgeRadii)
             {
@@ -140,7 +146,7 @@ namespace Astra.Unity
                 {
                     float a = k * (2 * Mathf.PI / PathLaw.EdgeDirections);
                     var c = goal + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * r;
-                    if (!TryHint(f.Paths, her, c, scratch)) continue;
+                    if (!Sees(f, c, goal) || !TryHint(f.Paths, her, c, scratch)) continue;
                     var e = scratch[scratch.Count - 1];
                     float leg = Flat(goal - e);
                     if (!PathLaw.EdgeFits(leg, goal.y - e.y) || !Sees(f, e, goal)) continue;
@@ -150,9 +156,13 @@ namespace Astra.Unity
                     corners.Clear();
                     corners.AddRange(scratch);
                 }
-                if (best < float.MaxValue) break; // the nearer ring had one: the farther ones are no better
+                // The nearer ring had one: stop there. A farther ring's point may yet score better (a shorter
+                // way to it can outweigh its longer last leg), but each ring is up to 8 more paths.
+                if (best < float.MaxValue) break;
             }
-            if (best == float.MaxValue) return false;
+            edgeFailed = best == float.MaxValue;
+            edgeFailedFor = goal;
+            if (edgeFailed) return false;
             corners.Add(goal);
             return true;
         }

@@ -152,6 +152,10 @@ namespace Astra.Bridge
         /// <see cref="CornerLeast"/> for a turn back (about a walk for a right angle, a doorway's).</summary>
         internal const float CornerTop = 3f, CornerLeast = 0.5f;
 
+        /// <summary>Deciding whether she is near you, the way she holds must lead within this of you, metres;
+        /// else it is asked again at once (it led to her place beside you, a metre or more off).</summary>
+        internal const float AwayMoved = 0.3f;
+
         /// <summary>How often, standing still near you, she asks whether the way to you is a long way round.</summary>
         internal const float IdleAskEvery = 0.5f;
 
