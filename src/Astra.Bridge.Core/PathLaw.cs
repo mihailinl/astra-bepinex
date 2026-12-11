@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Collections.Generic;
+
+namespace Astra.Bridge
+{
+    /// <summary>
+    /// The law of her walking a PATH a game's path hint gave (its corners, from her to where she is going):
+    /// which corner she heads for, how she turns at it, when the path is asked again and when it is no way
+    /// at all. Plain arithmetic with no Unity, so the tests run it; the stock follower walks by it
+    /// (<c>Astra.Unity.PathSteer</c>). The rule it keeps: a straight path (one leg, the corner is the goal)
+    /// changes nothing — on open ground she walks as before; only a bent one turns her want toward its
+    /// next corner, at the same pace, slowed into the turn (ea's notes, 2026-12-11: «острый поворот — почти
+    /// шагом, иначе дуга походки на скорости заденет косяк проёма»). Why a path at all (R.E.P.O., the
+    /// owner, 2026-12-11): «спотыкается на каждом повороте и каждой кочке … почти на каждой двери
+    /// застревает, впираясь в проём».
+    /// </summary>
+    internal sealed class PathCursor
+    {
+        /// <summary>A corner is passed once she is this near it, horizontally.</summary>
+        internal const float Pass = 0.4f;
+        /// <summary>The highest rise or drop between two corners she walks over when it is short: higher
+        /// and steeper than <see cref="Steepest"/> is a jump or a ledge (an off-mesh link), not a stair.</summary>
+        internal const float StepUp = 0.45f;
+        /// <summary>A rise over a run steeper than this (a stair is ~0.7) is a jump, not a slope.</summary>
+        internal const float Steepest = 1f;
+
+        readonly List<float> xs = new List<float>(), ys = new List<float>(), zs = new List<float>();
+
+        /// <summary>The corner she heads for.</summary>
+        internal int Index { get; private set; }
+        internal int Count => xs.Count;
+        /// <summary>No corner left.</summary>
+        internal bool Done => Index >= xs.Count;
+        /// <summary>Only the goal is left ahead: she walks as she would without a path.</summary>
+        internal bool Straight => xs.Count - Index <= 1;
+
+        internal void Clear()
+        {
+            xs.Clear();
+            ys.Clear();
+            zs.Clear();
+            Index = 0;
+        }
+
+        internal void Add(float x, float y, float z)
+        {
+            xs.Add(x);
+            ys.Add(y);
+            zs.Add(z);
+        }
+
+        /// <summary>From her place (<paramref name="hx"/>, <paramref name="hz"/>): past every corner she is
+        /// already at — the first a hint gives is usually where she stands.</summary>
+        internal void Advance(float hx, float hz)
+        {
+            while (Index < xs.Count - 1 && Flat(hx, hz, Index) < Pass) Index++;
+        }
+
+        /// <summary>The way to the corner she heads for: a unit direction and how far, horizontally.</summary>
+        internal void Toward(float hx, float hz, out float dx, out float dz, out float distance)
+        {
+            dx = dz = 0;
+            distance = 0;
+            if (Done) return;
+            float x = xs[Index] - hx, z = zs[Index] - hz;
+            distance = (float)Math.Sqrt(x * x + z * z);
+            if (distance < 1e-4f) return;
+            dx = x / distance;
+            dz = z / distance;
+        }
+
+        /// <summary>How much she turns at the corner she heads for (radians, 0 = straight on): between the
+        /// way there from her and the way on to the corner after. 0 at the last one.</summary>
+        internal float TurnAt(float hx, float hz)
+        {
+            if (Index >= xs.Count - 1) return 0;
+            float ax = xs[Index] - hx, az = zs[Index] - hz;
+            float bx = xs[Index + 1] - xs[Index], bz = zs[Index + 1] - zs[Index];
+            float la = (float)Math.Sqrt(ax * ax + az * az), lb = (float)Math.Sqrt(bx * bx + bz * bz);
+            if (la < 1e-4f || lb < 1e-4f) return 0;
+            float cos = (ax * bx + az * bz) / (la * lb);
+            return (float)Math.Acos(cos < -1 ? -1 : cos > 1 ? 1 : cos);
+        }
+
+        /// <summary>How far she still walks along it from (<paramref name="hx"/>, <paramref name="hz"/>),
+        /// horizontally.</summary>
+        internal float Remaining(float hx, float hz)
+        {
+            if (Done) return 0;
+            float l = Flat(hx, hz, Index);
+            for (int i = Index + 1; i < xs.Count; i++)
+            {
+                float x = xs[i] - xs[i - 1], z = zs[i] - zs[i - 1];
+                l += (float)Math.Sqrt(x * x + z * z);
+            }
+            return l;
+        }
+
+        /// <summary>Whether she can walk it from her height <paramref name="hy"/>: no leg ahead rises or
+        /// drops more than <see cref="StepUp"/> steeper than <see cref="Steepest"/> (a jump, a ledge — the
+        /// mesh's links over gaps). Her feet keep to the ground (her own ground and slide); the corners
+        /// only give the way across.</summary>
+        internal bool Passable(float hx, float hy, float hz)
+        {
+            float px = hx, py = hy, pz = hz;
+            for (int i = Index; i < xs.Count; i++)
+            {
+                float rise = Math.Abs(ys[i] - py);
+                float run = (float)Math.Sqrt((xs[i] - px) * (xs[i] - px) + (zs[i] - pz) * (zs[i] - pz));
+                if (rise > StepUp && rise > run * Steepest) return false;
+                px = xs[i];
+                py = ys[i];
+                pz = zs[i];
+            }
+            return true;
+        }
+
+        float Flat(float hx, float hz, int i)
+        {
+            float x = xs[i] - hx, z = zs[i] - hz;
+            return (float)Math.Sqrt(x * x + z * z);
+        }
+    }
+
+    internal static class PathLaw
+    {
+        /// <summary>The path is asked again this often at most (a mesh query is not free)…</summary>
+        internal const float AskEvery = 0.4f;
+        /// <summary>…or once the goal has moved this far from the one it was asked for, or the corners ran out.</summary>
+        internal const float AskMoved = 1f;
+        /// <summary>A hint that finds no way while she follows, this long (and she is held up): she goes
+        /// to you in her puff instead of pressing into a wall for the stuck time.</summary>
+        internal const float NoWayFor = 1.5f;
+        /// <summary>A path this many times the teleport distance: she goes in her puff too.</summary>
+        internal const float LongerThan = 2f;
+        /// <summary>The speed she takes a corner at: <see cref="CornerTop"/> straight on down to
+        /// <see cref="CornerLeast"/> for a turn back (about a walk for a right angle, a doorway's).</summary>
+        internal const float CornerTop = 3f, CornerLeast = 0.5f;
+
+        /// <summary>Whether to ask for the path again.</summary>
+        internal static bool Ask(float sinceAsked, float goalMoved, bool corners) =>
+            !corners || sinceAsked >= AskEvery || goalMoved > AskMoved;
+
+        /// <summary>The fastest she takes a turn of <paramref name="turn"/> radians: CornerTop straight on,
+        /// ~1.1 at a right angle, CornerLeast turning back (her gait's arc at speed is v²/4 wide: at 1.1 a
+        /// quarter of a metre, inside a doorway).</summary>
+        internal static float CornerSpeed(float turn)
+        {
+            float c = (1 + (float)Math.Cos(turn)) * 0.5f;
+            return CornerLeast + (CornerTop - CornerLeast) * c * c;
+        }
+
+        /// <summary>
+        /// Her want (<paramref name="wantX"/>, <paramref name="wantZ"/>, what the follower's own pacing chose)
+        /// along a path from her place: unchanged when the path is straight; else the same pace toward the
+        /// next corner, but no faster than she can slow into it (<see cref="GaitLaw.ArriveSpeed"/> from her
+        /// <paramref name="speed"/>) and then take its turn (<see cref="CornerSpeed"/>).
+        /// </summary>
+        internal static void Steer(PathCursor path, float hx, float hz, float speed, float wantX, float wantZ, out float x, out float z)
+        {
+            x = wantX;
+            z = wantZ;
+            if (path.Straight) return;
+            float mag = (float)Math.Sqrt(wantX * wantX + wantZ * wantZ);
+            if (mag < 1e-3f) return;
+            path.Toward(hx, hz, out var dx, out var dz, out var distance);
+            if (dx == 0 && dz == 0) return;
+            float most = GaitLaw.ArriveSpeed(speed, distance) + CornerSpeed(path.TurnAt(hx, hz));
+            float m = Math.Min(mag, most);
+            x = dx * m;
+            z = dz * m;
+        }
+    }
+}

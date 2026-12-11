@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using Astra.Bridge;
 using Astra.Sdk;
 using UnityEngine;
 
@@ -104,6 +105,8 @@ namespace Astra.Unity
         Gait gait;
         // A teleport under way: vanishing in her puff, then how long until teleport_done.
         float vanishLeft, doneLeft;
+        // Her way round walls and through doors, when the integration gave a path hint (PathSteer).
+        readonly PathSteer paths = new PathSteer();
 
         public void Step(FrameContext f)
         {
@@ -169,10 +172,15 @@ namespace Astra.Unity
                 Teleport(f, target, ahead); // she appears in her puff
                 return;
             }
+            // With a path hint, also: no way to you while she follows and is held up (rather than 2 s
+            // pressed into a wall), or a way round more than twice the teleport distance long.
+            bool noWay = mode == Mode.Follow && paths.NoWayFor > PathLaw.NoWayFor && stuckTime > 0.25f;
+            float round = paths.Bent ? paths.Remaining(her.Position) : 0;
             if (flat > s.TeleportDistance || Mathf.Abs(toPlayer.y) > s.TeleportDistance
-                || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuckTime > 2f || airTime > 3f)
+                || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuckTime > 2f || airTime > 3f
+                || noWay || round > PathLaw.LongerThan * s.TeleportDistance)
             {
-                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away, stuck {stuckTime:0.0} s, in the air {airTime:0.0} s");
+                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, stuck {stuckTime:0.0} s, in the air {airTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}");
                 f.Cues.Trigger("teleport_out");
                 vanishLeft = Vanish;
                 doneLeft = 0; // an arrival still settling: its teleport_done would cut this puff short
@@ -192,10 +200,13 @@ namespace Astra.Unity
             switch (mode)
             {
                 case Mode.Follow:
-                    want = FollowVelocity(s, target, pace, flatToPlayer, flat, dt);
+                    want = FollowVelocity(s, target, pace, flatToPlayer, flat, her.Position, dt, out var aim);
+                    // Round walls and through doors when the way there is bent (a path hint).
+                    want = paths.Steer(f.Paths, her.Position, aim, want, gait.Speed, dt, Verbose ? Note : null);
                     break;
                 case Mode.Roam:
                     want = RoamVelocity(her, dt);
+                    want = paths.Steer(f.Paths, her.Position, roamTo, want, gait.Speed, dt, Verbose ? Note : null);
                     break;
                 default:
                     Idle(f, pace, dt);
@@ -282,8 +293,9 @@ namespace Astra.Unity
             tripLeft = Range(3f, 7f);
         }
 
-        Vector3 FollowVelocity(FollowSettings s, Vector3 target, float pace, Vector3 flatToPlayer, float flat, float dt)
+        Vector3 FollowVelocity(FollowSettings s, Vector3 target, float pace, Vector3 flatToPlayer, float flat, Vector3 at, float dt, out Vector3 aim)
         {
+            aim = target;
             tripLeft -= dt;
             if (tripLeft <= 0) PickTrip(s);
             var towardPlayer = flatToPlayer / Mathf.Max(flat, 1e-3f);
@@ -292,12 +304,15 @@ namespace Astra.Unity
                 // You stopped: she walks up to about where she would walk beside you and stops there,
                 // wherever around you that is, slowing into it. No place that turns with your look.
                 float stopAt = tripDistance + 0.5f;
-                if (flat <= stopAt)
+                // Round a wall, how far she is is the way's length, not the line through the wall (she
+                // stopped behind the wall of your room).
+                float away = paths.Bent ? Mathf.Max(flat, paths.Remaining(at)) : flat;
+                if (away <= stopAt)
                 {
                     BeginIdle(lookAround: false);
                     return Vector3.zero;
                 }
-                float left = flat - stopAt;
+                float left = away - stopAt;
                 float sp = Mathf.Min(WalkUpTop, WalkUp + Mathf.Max(0, left - 1f) * WalkUpPerUnit, s.MaxSpeed);
                 return towardPlayer * Mathf.Min(sp, gait.ArriveSpeed(left) + 0.3f);
             }
@@ -310,6 +325,7 @@ namespace Astra.Unity
             var right = new Vector3(dir.z, 0, -dir.x);
             if (Vector3.Dot(-flatToPlayer, right) * side < -0.5f) side = -side;
             var spot = seen + Quaternion.AngleAxis(side * tripAngle, Vector3.up) * dir * tripDistance;
+            aim = spot;
             var toSpot = spot - (target - flatToPlayer);
             toSpot.y = 0;
             float along = Vector3.Dot(toSpot, dir), across = Vector3.Dot(toSpot, right);
@@ -337,6 +353,7 @@ namespace Astra.Unity
         void BeginIdle(bool lookAround)
         {
             mode = Mode.Idle;
+            paths.Reset();
             turning = false;
             idleLeft = Range(3f, 8f);
             lookAroundLeft = lookAround ? Range(0.8f, 2.5f) : 0;
@@ -470,6 +487,7 @@ namespace Astra.Unity
             stuckTime = 0;
             airTime = 0;
             vanishLeft = 0;
+            paths.Reset();
             BeginIdle(lookAround: false);
             // ...in a puff of smoke (raised before her new place goes out: the engine throws it where
             // the frame's placement puts her)
@@ -497,6 +515,7 @@ namespace Astra.Unity
         void Reseed()
         {
             havePlayer = false;
+            paths.Reset();
             playerVel = Vector3.zero;
             walking = 0;
             stuckTime = 0;
