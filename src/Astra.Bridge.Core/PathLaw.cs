@@ -10,10 +10,9 @@ namespace Astra.Bridge
     /// at all. Plain arithmetic with no Unity, so the tests run it; the stock follower walks by it
     /// (<c>Astra.Unity.PathSteer</c>). The rule it keeps: a straight path (one leg, the corner is the goal)
     /// changes nothing — on open ground she walks as before; only a bent one turns her want toward its
-    /// next corner, at the same pace, slowed into the turn (ea's notes, 2026-12-11: «острый поворот — почти
-    /// шагом, иначе дуга походки на скорости заденет косяк проёма»). Why a path at all (R.E.P.O., the
-    /// owner, 2026-12-11): «спотыкается на каждом повороте и каждой кочке … почти на каждой двери
-    /// застревает, впираясь в проём».
+    /// next corner, at the same pace, slowed into the turn (a sharp turn almost at a walk: at speed her
+    /// gait's arc would catch the door's jamb). Why a path at all (R.E.P.O., live check 2026-12-11): going
+    /// straight, she stumbled at every turn and bump and pressed into nearly every doorway.
     /// </summary>
     internal sealed class PathCursor
     {

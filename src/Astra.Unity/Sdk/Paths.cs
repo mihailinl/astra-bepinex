@@ -13,8 +13,8 @@ namespace Astra.Sdk
     /// that walks her by <see cref="Gait"/>): register one with <c>astra.UsePathHint(...)</c>, read it as
     /// <see cref="FrameContext.Paths"/>. She walks straight at where she is going unless a path is bent
     /// around a wall or through a door; with no hint, or none found, she walks straight as she always has.
-    /// Why (R.E.P.O., the owner, 2026-12-11): going straight at you, she pressed into every door frame and
-    /// bump by the walls until she was put near you in her puff — «почти на каждой двери застревает».
+    /// Why (R.E.P.O., live check 2026-12-11): going straight at you, she pressed into every door frame and
+    /// bump by the walls until she was put near you in her puff.
     /// </summary>
     public interface IPathHint
     {
