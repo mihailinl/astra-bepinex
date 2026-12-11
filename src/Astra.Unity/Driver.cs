@@ -80,6 +80,7 @@ namespace Astra.Unity
         bool faulted, visible = true;
         bool wasLive;      // the link and the ring were up last frame
         bool wasShown;     // she was drawn into the game last frame (live, not hidden, on)
+        bool wasVisible = true; // the toggle key's state last frame
         readonly HashSet<string> logged = new HashSet<string>();
 
         // The OPTIONAL parts: each is switched off by its first failure, says so once and never stops
@@ -210,6 +211,12 @@ namespace Astra.Unity
                 }
                 wasShown = shown;
                 if (compositor != null) compositor.Show = shown;
+                // Shown again by the toggle key: she is placed anew, near the player (the follower's
+                // TrySpotNear, appearing in her puff), not where she was hidden. Her brain did not run
+                // meanwhile and the player may have gone on: from her old place, she would walk the
+                // whole way, or puff out there first to teleport.
+                if (visible && !wasVisible) her.Placed = false;
+                wasVisible = visible;
                 // No player (a menu, a loading screen) means nothing to send — and the engine hands her
                 // back to the desktop after 10 s of silence, then the game takes her again: a loop.
                 // While the game runs, it keeps her.
