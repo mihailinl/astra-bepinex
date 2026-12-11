@@ -104,8 +104,14 @@ namespace Astra.Bridge
                 stepped += meants[at];
                 got += mades[at];
             }
-            return during >= over && stepped > LeastPace * during && got < Share * stepped;
+            return during >= over && Stepping(stepped, during) && got < Share * stepped;
         }
+
+        /// <summary>Her steps in a window of <paramref name="during"/> seconds meant enough
+        /// (<paramref name="stepped"/>) for their headway to say anything: not turning on the spot, not
+        /// falling with her stride stopped. Whatever reports a share of it asks this first (the follower's
+        /// Verbose note printed "0.0 of 0.0" in a fall: R.E.P.O.'s live check, 2026-12-12).</summary>
+        internal static bool Stepping(float stepped, float during) => stepped > LeastPace * during;
 
         /// <summary>Up against something, her stride is what it lets through plus a lean
         /// (<see cref="LeanSpeed"/>): no speed builds up into a wall, and the ramp that sets her off

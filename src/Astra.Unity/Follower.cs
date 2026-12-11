@@ -265,7 +265,7 @@ namespace Astra.Unity
                 if (Verbose) Note?.Invoke($"roam: held up (her steps got her {rGot:0.00} of {rStepped:0.00} in {rFor:0.0} s, against {StoppedBy}); the stroll ends");
             }
             // Getting under half her steps' way for a second or more: say so, before any puff.
-            if (Verbose && mode == Mode.Follow && heldFor >= 1f && got < 0.5f * stepped && (heldNoteIn -= dt) <= 0)
+            if (Verbose && mode == Mode.Follow && heldFor >= 1f && Headway.Stepping(stepped, heldFor) && got < 0.5f * stepped && (heldNoteIn -= dt) <= 0)
             {
                 heldNoteIn = 0.5f;
                 Note?.Invoke($"held up: her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, you {flat:0.0} away, against {StoppedBy}");

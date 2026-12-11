@@ -202,4 +202,18 @@ public class HeadwayTests
             Assert.False(her.Held, $"held up walking up at {her.T:0.00} s, {left:0.00} short");
         }
     }
+
+    [Fact]
+    public void Wanting_to_go_with_her_stride_stopped_says_nothing()
+    {
+        // A fall at a level's start (R.E.P.O.'s live check, 2026-12-12): she means to come (3 m/s) but her
+        // stride is all but stopped, millimetres a frame, and what little it does is pushed back. A share
+        // of that is noise: neither held up nor worth a note ("held up: 0.0 of 0.0").
+        const float dt = 1f / 60;
+        var h = new Headway();
+        for (int i = 0; i < 3 * 60; i++) h.Add(dt, 3f, 0.0005f, 0, -0.0001f, 0);
+        Assert.False(h.HeldUp(Headway.TeleportAfter, out float during, out float stepped, out float got));
+        Assert.True(got < 0.5f * stepped, "the case the note's own share would have reported");
+        Assert.False(Headway.Stepping(stepped, during));
+    }
 }
