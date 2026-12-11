@@ -61,6 +61,45 @@ public class PathLawTests
     }
 
     [Fact]
+    public void Coming_at_a_right_angle_she_is_already_slower_two_metres_before_it()
+    {
+        float right = (float)(Math.PI / 2);
+        float a = GaitLaw.ArriveSpeed(2.5f, 2f), c = PathLaw.CornerSpeed(right);
+        float cap = PathLaw.CornerCap(2.5f, 2f, right);
+        Assert.True(cap < a + c - 0.5f, $"{cap} at 2 m, as fast as {a + c}");
+        Assert.Equal((float)Math.Sqrt(a * a + c * c), cap, 4);
+        // At the corner itself, the corner's own speed.
+        Assert.Equal(c, PathLaw.CornerCap(2.5f, 0, right), 4);
+    }
+
+    [Fact]
+    public void A_corner_she_swung_past_on_her_arc_is_passed_not_walked_back_to()
+    {
+        var p = Path(0, 0, 0, 4, 0, 0, 4, 0, 4);
+        p.Advance(0, 0);
+        Assert.Equal(1, p.Index);
+        // 0.6 m off (4, 0), but already up along the leg to (4, 4).
+        p.Advance(4.5f, 0.35f);
+        Assert.Equal(2, p.Index);
+        // Short of it, not past along the next leg: still heading for it.
+        var q = Path(0, 0, 0, 4, 0, 0, 4, 0, 4);
+        q.Advance(0, 0);
+        q.Advance(3.3f, -0.2f);
+        Assert.Equal(1, q.Index);
+    }
+
+    [Fact]
+    public void A_stroll_round_a_wall_ends_but_one_round_a_chair_does_not()
+    {
+        // 5 m across a wall, 60 m round the level.
+        Assert.True(PathLaw.StrollTooFarRound(60f, 5f));
+        // 4 m away, 5 m round a table.
+        Assert.False(PathLaw.StrollTooFarRound(5f, 4f));
+        // Close by, a short way round still walked.
+        Assert.False(PathLaw.StrollTooFarRound(2.5f, 0.8f));
+    }
+
+    [Fact]
     public void Corners_are_passed_in_order_once_she_is_near_each()
     {
         var p = Path(0, 0, 0, 4, 0, 0, 4, 0, 4, 8, 0, 4);

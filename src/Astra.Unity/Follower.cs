@@ -173,9 +173,10 @@ namespace Astra.Unity
                 return;
             }
             // With a path hint, also: no way to you while she follows and is held up (rather than 2 s
-            // pressed into a wall), or a way round more than twice the teleport distance long.
+            // pressed into a wall), or a way round to you more than twice the teleport distance long (a
+            // stroll's way round only ends the stroll, below).
             bool noWay = mode == Mode.Follow && paths.NoWayFor > PathLaw.NoWayFor && stuckTime > 0.25f;
-            float round = paths.Bent ? paths.Remaining(her.Position) : 0;
+            float round = mode == Mode.Follow && paths.Bent ? paths.Remaining(her.Position) : 0;
             if (flat > s.TeleportDistance || Mathf.Abs(toPlayer.y) > s.TeleportDistance
                 || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuckTime > 2f || airTime > 3f
                 || noWay || round > PathLaw.LongerThan * s.TeleportDistance)
@@ -207,15 +208,22 @@ namespace Astra.Unity
                 case Mode.Roam:
                     want = RoamVelocity(her, dt);
                     want = paths.Steer(f.Paths, her.Position, roamTo, want, gait.Speed, dt, Verbose ? Note : null);
+                    // No way to the stroll's spot, or a long way round to it: the stroll ends.
+                    if (paths.NoWayFor > 0 || (paths.Bent && PathLaw.StrollTooFarRound(paths.Remaining(her.Position),
+                            new Vector3(roamTo.x - her.Position.x, 0, roamTo.z - her.Position.z).magnitude)))
+                        roamLeft = Mathf.Min(roamLeft, 0.4f);
                     break;
                 default:
                     Idle(f, pace, dt);
                     break;
             }
-            // Inside your personal space she never heads toward you, whatever she is doing.
+            // Inside your personal space she never heads toward you, whatever she is doing. Following a way
+            // round a wall, how near she is is that way's length: by a thin wall the straight line was
+            // under KeepDistance and stripped the path's step toward the door (ea's review of #20).
             var towardYou = flatToPlayer / Mathf.Max(flat, 1e-3f);
+            float personal = mode == Mode.Follow && paths.Bent ? Mathf.Max(flat, paths.Remaining(her.Position)) : flat;
             float closer = Vector3.Dot(want, towardYou);
-            if (flat < s.KeepDistance && closer > 0) want -= towardYou * closer;
+            if (personal < s.KeepDistance && closer > 0) want -= towardYou * closer;
 
             // Standing with nowhere to go, her heading is the way she faces: she sets off from there,
             // turning on the spot first (taken again every frame she meant to go, a stroll behind her
@@ -227,7 +235,7 @@ namespace Astra.Unity
             var moved = Slide(f, horizontal * dt);
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away).
             float nearer = Vector3.Dot(new Vector3(moved.x, 0, moved.z), towardYou);
-            if (flat < s.KeepDistance && nearer > 0)
+            if (personal < s.KeepDistance && nearer > 0)
             {
                 moved -= towardYou * nearer;
                 gait.Speed = new Vector3(moved.x, 0, moved.z).magnitude / dt;
@@ -279,6 +287,8 @@ namespace Astra.Unity
         {
             if (Verbose) Note?.Invoke($"follow: you went off ({mode})");
             mode = Mode.Follow;
+            // A stroll's way (and its no-way) is not the way to you: asked afresh this frame.
+            paths.Reset();
             PickTrip(s);
         }
 

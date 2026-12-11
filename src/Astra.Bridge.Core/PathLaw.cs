@@ -51,11 +51,23 @@ namespace Astra.Bridge
         }
 
         /// <summary>From her place (<paramref name="hx"/>, <paramref name="hz"/>): past every corner she is
-        /// already at — the first a hint gives is usually where she stands.</summary>
+        /// already at — the first a hint gives is usually where she stands — or already past along the leg
+        /// after it, near it (her gait's arc swings wider than <see cref="Pass"/> at speed, and she was
+        /// pulled back to the corner until the path was asked again: ea's review of #20).</summary>
         internal void Advance(float hx, float hz)
         {
-            while (Index < xs.Count - 1 && Flat(hx, hz, Index) < Pass) Index++;
+            while (Index < xs.Count - 1 && (Flat(hx, hz, Index) < Pass || PastAlongNext(hx, hz))) Index++;
         }
+
+        bool PastAlongNext(float hx, float hz)
+        {
+            if (Flat(hx, hz, Index) > OvershotWithin) return false;
+            float nx = xs[Index + 1] - xs[Index], nz = zs[Index + 1] - zs[Index];
+            return (hx - xs[Index]) * nx + (hz - zs[Index]) * nz > 0;
+        }
+
+        /// <summary>A corner she has gone past along the next leg counts as passed within this of it.</summary>
+        internal const float OvershotWithin = 1f;
 
         /// <summary>The way to the corner she heads for: a unit direction and how far, horizontally.</summary>
         internal void Toward(float hx, float hz, out float dx, out float dz, out float distance)
@@ -139,8 +151,22 @@ namespace Astra.Bridge
         internal const float CornerTop = 3f, CornerLeast = 0.5f;
 
         /// <summary>Whether to ask for the path again.</summary>
+        /// <summary>A stroll whose way round (<paramref name="round"/>) is more than twice the straight line
+        /// to its spot (<paramref name="straight"/>), and a metre: not worth walking; the stroll ends (it
+        /// never sends her to you in her puff: ea's review of #20).</summary>
+        internal static bool StrollTooFarRound(float round, float straight) => round > LongerThan * straight + 1f;
+
         internal static bool Ask(float sinceAsked, float goalMoved, bool corners) =>
             !corners || sinceAsked >= AskEvery || goalMoved > AskMoved;
+
+        /// <summary>The fastest she goes <paramref name="distance"/> before a turn of <paramref name="turn"/>
+        /// radians at <paramref name="speed"/>: so that slowing as her gait does she takes it at
+        /// <see cref="CornerSpeed"/>.</summary>
+        internal static float CornerCap(float speed, float distance, float turn)
+        {
+            float a = GaitLaw.ArriveSpeed(speed, distance), c = CornerSpeed(turn);
+            return (float)Math.Sqrt(a * a + c * c);
+        }
 
         /// <summary>The fastest she takes a turn of <paramref name="turn"/> radians: CornerTop straight on,
         /// ~1.1 at a right angle, CornerLeast turning back (her gait's arc at speed is v²/4 wide: at 1.1 a
@@ -154,8 +180,10 @@ namespace Astra.Bridge
         /// <summary>
         /// Her want (<paramref name="wantX"/>, <paramref name="wantZ"/>, what the follower's own pacing chose)
         /// along a path from her place: unchanged when the path is straight; else the same pace toward the
-        /// next corner, but no faster than she can slow into it (<see cref="GaitLaw.ArriveSpeed"/> from her
-        /// <paramref name="speed"/>) and then take its turn (<see cref="CornerSpeed"/>).
+        /// next corner, but no faster than she can slow into it from to take its turn at
+        /// <see cref="CornerSpeed"/>: √(A² + c²), A being <see cref="GaitLaw.ArriveSpeed"/> from her
+        /// <paramref name="speed"/> (A + c, as first written, let her come at a doorway at a run and brake
+        /// late and hard: ea's review of #20).
         /// </summary>
         internal static void Steer(PathCursor path, float hx, float hz, float speed, float wantX, float wantZ, out float x, out float z)
         {
@@ -166,7 +194,7 @@ namespace Astra.Bridge
             if (mag < 1e-3f) return;
             path.Toward(hx, hz, out var dx, out var dz, out var distance);
             if (dx == 0 && dz == 0) return;
-            float most = GaitLaw.ArriveSpeed(speed, distance) + CornerSpeed(path.TurnAt(hx, hz));
+            float most = CornerCap(speed, distance, path.TurnAt(hx, hz));
             float m = Math.Min(mag, most);
             x = dx * m;
             z = dz * m;
