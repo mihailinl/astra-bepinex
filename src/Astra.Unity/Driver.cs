@@ -79,6 +79,8 @@ namespace Astra.Unity
         string maskLayers;
         bool faulted, visible = true;
         bool wasLive;      // the link and the ring were up last frame
+        bool wasShown;     // she was drawn into the game last frame (live, not hidden, on)
+        bool wasVisible = true; // the toggle key's state last frame
         readonly HashSet<string> logged = new HashSet<string>();
 
         // The OPTIONAL parts: each is switched off by its first failure, says so once and never stops
@@ -109,7 +111,8 @@ namespace Astra.Unity
             AstraSdk.Warn = m => source.LogWarning(m);
         }
 
-        /// <summary>Show or hide her (the hotkey).</summary>
+        /// <summary>Show or hide her (the hotkey). Hidden, the game keeps her (<see cref="LinkLife"/>),
+        /// so showing her again brings her back at once.</summary>
         public bool Visible
         {
             get => visible;
@@ -197,7 +200,23 @@ namespace Astra.Unity
                 }
                 wasLive = live;
                 Runtime.Connected = live;
-                if (compositor != null) compositor.Show = live && visible && settings.Enabled.Value;
+                bool shown = live && visible && settings.Enabled.Value;
+                // Shown again after a hide (the link was held): only pictures drawn from now on. The
+                // newest one in the ring was drawn before the hide (or for a cue while she was hidden),
+                // so it would show her for a frame where she stood then.
+                if (shown && !wasShown && ring != null)
+                {
+                    compositor?.Reset(ring.Counter);
+                    shadow?.Reset(ring.Counter);
+                }
+                wasShown = shown;
+                if (compositor != null) compositor.Show = shown;
+                // Shown again by the toggle key: she is placed anew, near the player (the follower's
+                // TrySpotNear, appearing in her puff), not where she was hidden. Her brain did not run
+                // meanwhile and the player may have gone on: from her old place, she would walk the
+                // whole way, or puff out there first to teleport.
+                if (visible && !wasVisible) her.Placed = false;
+                wasVisible = visible;
                 // No player (a menu, a loading screen) means nothing to send — and the engine hands her
                 // back to the desktop after 10 s of silence, then the game takes her again: a loop.
                 // While the game runs, it keeps her.
@@ -210,8 +229,11 @@ namespace Astra.Unity
                 bool cameraDefaulted = pick == null;
                 main = cameraDefaulted ? defaultCamera.Pick(main, warn) : Guarded("camera", pick, () => defaultCamera.Pick(main, warn));
                 // Skip her placement and follow logic while there is no picture to draw her into
-                // anyway (M6): the engine disconnected, or the ring is not open yet.
-                if (main != null && live)
+                // anyway (M6): the engine disconnected, or the ring is not open yet — or while the
+                // player has hidden her: the link is held then (LinkLife), but an integration's
+                // OnFrame runs only while she is not hidden, and her brain resumes where it stopped,
+                // as it did when a hide still closed the link.
+                if (main != null && live && visible)
                 {
                     RunFrame(main);
                     // The bare foundation's own camera/player choice, for whichever of the two has
@@ -251,16 +273,17 @@ namespace Astra.Unity
 
         /// <summary>
         /// B1: the link's lifetime follows whether she can be drawn at all right now — never held
-        /// while she cannot be. Starts it (lazily — never in <see cref="Start"/>) the first time she
-        /// could be shown, tells it every frame that the main thread is alive
-        /// (<see cref="BridgeLink.MarkWanted"/>), and closes it AT ONCE (not after the heartbeat's own
-        /// timeout, which exists for a STALLED main thread, not this one) the moment she stops being
-        /// wanted: the toggle key, <c>General.Enabled</c>, or no compositor at all (an unsupported
-        /// Unity line, platform or pipeline).
+        /// while she cannot be (<see cref="LinkLife.Holds"/>). Starts it (lazily — never in
+        /// <see cref="Start"/>) the first time she could be shown, tells it every frame that the main
+        /// thread is alive (<see cref="BridgeLink.MarkWanted"/>), and closes it AT ONCE (not after the
+        /// heartbeat's own timeout, which exists for a STALLED main thread, not this one) the moment she
+        /// is off in this game (<c>General.Enabled</c>) or cannot be drawn (no compositor at all: an
+        /// unsupported Unity line, platform or pipeline). The toggle key only HIDES her: the link stays,
+        /// with no camera sent (<see cref="OnBeginCamera"/>), as in a menu.
         /// </summary>
         void UpdateLink()
         {
-            bool wanted = compositor != null && visible && settings.Enabled.Value;
+            bool wanted = LinkLife.Holds(compositor != null, settings.Enabled.Value, visible, link != null);
             if (wanted)
             {
                 if (link == null)

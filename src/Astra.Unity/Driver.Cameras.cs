@@ -88,15 +88,22 @@ namespace Astra.Unity
             // a frame that returns early (no link) must not leave the last frame's "queued" standing.
             if (cam == main) inGraph = false;
             if (faulted || cam != main || link == null || !link.Ready) return;
+            // Hidden by the player (the toggle key): the link is held, as in a menu (LinkLife). No light,
+            // no placement and no camera go, so the engine draws no new picture of her, and the
+            // keep-alive holds her. Her cues still go: when she is shown again, her graph is where the
+            // game left it. Her shadow's caster is hidden below (UpdateShadow reads Show); nothing is
+            // queued into the camera.
+            bool hidden = !visible;
             // Her light first, as an optional part outside the fence. An engine that named its caps and
             // left "light" off cannot read the message at all; one that never said caps (today's
             // behaviour) gets it as always.
-            if (her.Placed && settings.SendLight.Value && link.Supports("light")) lighting.Run(sendLight ??= SendLight, cam, warn);
+            if (!hidden && her.Placed && settings.SendLight.Value && link.Supports("light")) lighting.Run(sendLight ??= SendLight, cam, warn);
             Fenced("send", () =>
             {
                 if (!her.Placed) return;
                 SendCues(frame.Cues);
                 if (integration != null) SendCues(integration.Cues);
+                if (hidden) return;
                 parameters.Clear();
                 parameters.Set(ParamDecl.Speed.Name, new Vector3(velocity.x, 0, velocity.z).magnitude).Set(ParamDecl.Airborne.Name, her.Airborne);
                 parameters.MergeFrom(frame.Params);
@@ -115,7 +122,7 @@ namespace Astra.Unity
             // Her shadow, before this camera draws its shadow maps: the game's own lights cast it. Off,
             // she has none: the caster is taken out of the scene.
             casting.Run(updateShadow ??= UpdateShadow, cam, warn, dropShadow ??= DropShadow);
-            if (compositor == null || faulted) return;
+            if (compositor == null || faulted || hidden) return;
             // URP 17: her pass goes INTO this camera's render graph (the only place its depth exists).
             // HDRP: her custom pass rides on this camera (attached once per main camera).
             // Why she is not (the adapter left out at load, or stood down since) is said where it is

@@ -52,8 +52,8 @@ namespace Astra.Unity
         {
             return new Settings
             {
-                Enabled = c.Bind("General", "Enabled", true, "Show Astra in this game."),
-                Toggle = c.Bind("General", "Toggle", "F8", "A key (Unity KeyCode name) that shows or hides her. Empty = none."),
+                Enabled = c.Bind("General", "Enabled", true, "Astra in this game. Off lets her go: Astra on the desktop takes her back."),
+                Toggle = c.Bind("General", "Toggle", "F8", "A key (Unity KeyCode name) that hides and shows her; the game keeps her while she is hidden. Empty = none."),
                 Port = c.Bind("Connection", "Port", Bridge.BridgeLink.DefaultPort, "Astra's game-bridge port (WGPU_BRIDGE_PORT)."),
                 Token = c.Bind("Connection", "Token", "", "Astra's bridge token, if you set WGPU_BRIDGE_TOKEN. Empty = none."),
                 RingPath = c.Bind("Connection", "RingPath", "",
