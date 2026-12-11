@@ -256,8 +256,14 @@ namespace Astra.Unity
             }
             // Up against a wall her stride is the wall's: no speed builds up into it.
             Headway.Lean(ref gait.Speed, ref gait.Change, horizontal.magnitude * dt, new Vector3(moved.x, 0, moved.z).magnitude, dt);
-            // Held up while strolling: the stroll ends (while following: her puff, above).
-            if (mode == Mode.Roam && headway.HeldUp(Headway.StrollEndsAfter)) roamLeft = Mathf.Min(roamLeft, 0.4f);
+            // Held up while strolling: the stroll ends (while following: her puff, above). Verbose says what
+            // she met: a stroll that ends at once, again and again, is a collider of the ground mask she
+            // should walk through (PEAK's self-check, 2026-12-12: 9 strolls of 34 ended so, no culprit seen).
+            if (mode == Mode.Roam && roamLeft > 0.4f && headway.HeldUp(Headway.StrollEndsAfter, out float rFor, out float rStepped, out float rGot))
+            {
+                roamLeft = 0.4f;
+                if (Verbose) Note?.Invoke($"roam: held up (her steps got her {rGot:0.00} of {rStepped:0.00} in {rFor:0.0} s, against {StoppedBy}); the stroll ends");
+            }
             // Getting under half her steps' way for a second or more: say so, before any puff.
             if (Verbose && mode == Mode.Follow && heldFor >= 1f && got < 0.5f * stepped && (heldNoteIn -= dt) <= 0)
             {
