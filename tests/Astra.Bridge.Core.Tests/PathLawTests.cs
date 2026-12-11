@@ -100,6 +100,30 @@ public class PathLawTests
     }
 
     [Fact]
+    public void Standing_near_you_she_comes_round_a_wall_but_not_round_a_chair()
+    {
+        // 2 m through a thin wall, 7 m round by the door.
+        Assert.True(PathLaw.GoRound(7f, 2f, 3.5f));
+        // 2 m with a chair between: 2.6 m round it.
+        Assert.False(PathLaw.GoRound(2.6f, 2f, 3.5f));
+        // Already as far as she would set off from, nearly straight: the follower's own rule, not this.
+        Assert.False(PathLaw.GoRound(3.4f, 3f, 3.5f));
+    }
+
+    [Fact]
+    public void Into_a_tent_she_walks_from_the_nearest_edge_she_sees_it_from()
+    {
+        // The doorway 2 m from where you stand, the tent's floor a few centimetres up: she walks in.
+        Assert.True(PathLaw.EdgeFits(2f, 0.05f));
+        // 5 m straight on: too far to walk off the mesh.
+        Assert.False(PathLaw.EdgeFits(5f, 0f));
+        // You on a crate a metre up: a jump, not a step.
+        Assert.False(PathLaw.EdgeFits(1f, 1f));
+        // Of two edges, the shorter straight leg wins, even by a slightly longer way.
+        Assert.True(PathLaw.EdgeScore(9f, 1f) < PathLaw.EdgeScore(7f, 2.5f));
+    }
+
+    [Fact]
     public void A_stroll_round_a_wall_ends_but_one_round_a_chair_does_not()
     {
         // 5 m across a wall, 60 m round the level.
