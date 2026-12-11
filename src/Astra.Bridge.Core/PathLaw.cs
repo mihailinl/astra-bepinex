@@ -152,6 +152,33 @@ namespace Astra.Bridge
         /// <see cref="CornerLeast"/> for a turn back (about a walk for a right angle, a doorway's).</summary>
         internal const float CornerTop = 3f, CornerLeast = 0.5f;
 
+        /// <summary>How often, standing still near you, she asks whether the way to you is a long way round.</summary>
+        internal const float IdleAskEvery = 0.5f;
+
+        /// <summary>Standing near you, she comes round when the way to you (<paramref name="round"/>) is past
+        /// <paramref name="beyond"/> (where she would set off anyway) and a metre longer than the straight
+        /// line (<paramref name="flat"/>): she is behind a wall from you, not round a chair.</summary>
+        internal static bool GoRound(float round, float flat, float beyond) => round > Math.Max(beyond, flat + 1f);
+
+        /// <summary>With no way to the goal itself (a tent, a nook the mesh leaves out), the walkable points
+        /// looked at round it, metres, nearest ring first; and how many in a ring.</summary>
+        internal static readonly float[] EdgeRadii = { 1.5f, 3f };
+        internal const int EdgeDirections = 8;
+
+        /// <summary>The longest last leg she walks straight from the mesh's edge to the goal, metres.</summary>
+        internal const float EdgeLeg = 3.5f;
+
+        /// <summary>The heights she looks along from the edge to the goal (knee, chest): nothing between.</summary>
+        internal static readonly float[] SeeHeights = { 0.4f, 1f };
+
+        /// <summary>A point on the mesh's edge she may walk straight on from: the goal within
+        /// <see cref="EdgeLeg"/>, and no higher or lower than a step (<see cref="PathCursor.StepUp"/>).</summary>
+        internal static bool EdgeFits(float leg, float rise) => leg <= EdgeLeg && Math.Abs(rise) <= PathCursor.StepUp;
+
+        /// <summary>Which edge point: the shortest walk, the straight last leg counting twice (the way is the
+        /// mesh's, the leg is only hers).</summary>
+        internal static float EdgeScore(float way, float leg) => way + 2 * leg;
+
         /// <summary>A stroll whose way round (<paramref name="round"/>) is more than twice the straight line
         /// to its spot (<paramref name="straight"/>), and a metre: not worth walking; the stroll ends (it
         /// never sends her to you in her puff: ea's review of #20).</summary>

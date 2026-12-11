@@ -196,18 +196,22 @@ namespace Astra.Unity
             bool runsOff = goingAway && paceVel.magnitude > RunOff;
             float leash = Mathf.Max(s.FollowStart, s.RoamRadius + 1f);
             if (mode != Mode.Follow && (runsOff || flat > (goingAway ? s.FollowStart : leash))) StartFollow(s);
+            // Standing near you only through a wall (the way round past where she would set off): she comes
+            // round, rather than wait there until you walk off (live check 2026-12-12).
+            else if (mode == Mode.Idle && paths.FartherRound(f, her.Position, target, flat, s.FollowStart, dt, Verbose ? Note : null))
+                StartFollow(s);
 
             var want = Vector3.zero;
             switch (mode)
             {
                 case Mode.Follow:
-                    want = FollowVelocity(s, target, pace, flatToPlayer, flat, her.Position, dt, out var aim);
+                    want = FollowVelocity(f, s, target, pace, flatToPlayer, flat, her.Position, dt, out var aim);
                     // Round walls and through doors when the way there is bent (a path hint).
-                    want = paths.Steer(f.Paths, her.Position, aim, want, gait.Speed, dt, Verbose ? Note : null);
+                    want = paths.Steer(f, her.Position, aim, want, gait.Speed, dt, Verbose ? Note : null);
                     break;
                 case Mode.Roam:
                     want = RoamVelocity(her, dt);
-                    want = paths.Steer(f.Paths, her.Position, roamTo, want, gait.Speed, dt, Verbose ? Note : null);
+                    want = paths.Steer(f, her.Position, roamTo, want, gait.Speed, dt, Verbose ? Note : null);
                     // No way to the stroll's spot, or a long way round to it: the stroll ends.
                     if (paths.NoWayFor > 0 || (paths.Bent && PathLaw.StrollTooFarRound(paths.Remaining(her.Position),
                             new Vector3(roamTo.x - her.Position.x, 0, roamTo.z - her.Position.z).magnitude)))
@@ -303,7 +307,7 @@ namespace Astra.Unity
             tripLeft = Range(3f, 7f);
         }
 
-        Vector3 FollowVelocity(FollowSettings s, Vector3 target, float pace, Vector3 flatToPlayer, float flat, Vector3 at, float dt, out Vector3 aim)
+        Vector3 FollowVelocity(FrameContext f, FollowSettings s, Vector3 target, float pace, Vector3 flatToPlayer, float flat, Vector3 at, float dt, out Vector3 aim)
         {
             aim = target;
             tripLeft -= dt;
@@ -315,8 +319,9 @@ namespace Astra.Unity
                 // wherever around you that is, slowing into it. No place that turns with your look.
                 float stopAt = tripDistance + 0.5f;
                 // Round a wall, how far she is is the way's length, not the line through the wall (she
-                // stopped behind the wall of your room).
-                float away = paths.Bent ? Mathf.Max(flat, paths.Remaining(at)) : flat;
+                // stopped behind the wall of your room) — the way to YOU, asked now: the one she held led to
+                // her place beside you while you walked, and through the wall she was "near" (2026-12-12).
+                float away = paths.Away(f, at, target, flat, Verbose ? Note : null);
                 if (away <= stopAt)
                 {
                     BeginIdle(lookAround: false);
