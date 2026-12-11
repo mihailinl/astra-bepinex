@@ -57,6 +57,7 @@ working reference, with every type and member and a whole example, is
 |---|---|---|
 | `UsePlayer` → `PlayerInfo`: who she follows (feet, facing, root, grounded, height) | the object the config names, else the nearest tagged `Player`, else the ground under the camera | the game's local player (in multiplayer, YOU) |
 | `UseBrain` → `IBrain`: where she stands and how she gets there, each frame | the follower: keeps beside you, walls, steps, falls, teleports when far (`FrameContext.Default`) | climbing, swimming, a seat in a vehicle (`Her.Anchor = "hips"` + `Cues.Play("seat")`) |
+| `Gait` (`Astra.Sdk.Gait`): how she walks — a person's speed-up, stop and turn | the follower walks by it | a brain's own walk (a path, a cart, a fight) walks by it too: `Walk(from, to, pace, dt, stopThere)` each frame, never a constant speed from her first step |
 | `OnFrame` → `FrameContext.Params`: animator facts | `speed` (measured from her motion), `airborne` (`Her.Airborne`) | anything her animation set declares (`climbing`, `altitude`, `underwater`) |
 | `DeclareParam`: the facts it sends, by name and type | `speed`, `airborne` | each parameter `OnFrame` sends: said in the hello (`hello.params`) so Astra shows the player what this game sends |
 | `Cues`: animation by name | none | `Play("wave")` on a game event, `Trigger("music_fast")` |

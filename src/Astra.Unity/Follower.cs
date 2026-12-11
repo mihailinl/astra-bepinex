@@ -37,24 +37,8 @@ namespace Astra.Unity
         /// <summary>…held this long (a step aside or a turn on the spot is not a walk).</summary>
         const float WalkingFor = 0.35f;
 
-        // Her GAIT: how a person speeds up, slows down and turns — the same in every game
-        // (astra-reshade's runners/redengine/common/follow.hpp, its runners/unreal AstraUE). The owner,
-        // 2026-12-06: «разгоняется она очень не естественно, вместо того чтобы плавно разгоняться
-        // когда отстаёт, она делает это очень быстро, лишь бы как можно скорее догнать … слишком
-        // большую скорость развивает, и это касается всех игр» — her velocity eased toward yours plus
-        // 1.2× the gap at 10 units/s², which took her from a stand to MaxSpeed in 0.7 s.
-        /// <summary>Speeding up at most: 1.5 + 0.22 per unit/s of the speed she is after, 3 at most
-        /// (a walk picks up gently, a sprint after a runner harder).</summary>
-        const float Accel = 1.5f, AccelPer = 0.22f, AccelTop = 3f;
-        /// <summary>Slowing down at most (a person stops quicker than she sets off).</summary>
-        const float Brake = 4.5f;
-        /// <summary>How fast that change comes in: gently as she sets off (no jolt), quicker into a stop.</summary>
-        const float JerkUp = 8f, JerkDown = 15f;
-        /// <summary>The speed she wants is closed over about this long.</summary>
-        const float SpeedTau = 0.6f;
-        /// <summary>A turn at speed is an arc: her heading turns at most Lateral / speed, TurnMax from a
-        /// stand (radians per second).</summary>
-        const float Lateral = 4f, TurnMax = 4f;
+        // Her GAIT (how a person speeds up, slows down and turns) is Astra.Sdk.Gait, the law an
+        // integration's own walking uses too (Astra.Bridge.GaitLaw holds it and its reasons).
         /// <summary>Your pace as she paces you: the SampleEvery steps eased in — a step every 0.15 s made
         /// her speed and heading twitch beside you (the owner, Cyberpunk, 2026-12-06: «когда она бежит
         /// рядом — её заметно потрясывает»).</summary>
@@ -70,8 +54,6 @@ namespace Astra.Unity
         const float CatchUp = 0.5f, CatchUpBase = 0.6f, CatchUpPerPace = 0.25f, CatchUpPerUnit = 0.06f, CatchUpTop = 2f;
         /// <summary>You stopped: she walks up at 1.2, a little faster the further she is, a jog at most.</summary>
         const float WalkUp = 1.2f, WalkUpPerUnit = 0.35f, WalkUpTop = 3.8f;
-        /// <summary>She slows into where she stops, gently, from this far ahead (units/s²).</summary>
-        const float Arrive = 1.5f;
         /// <summary>A teleport in a PUFF OF SMOKE (the owner, 2026-12-06: «когда она телепортируется,
         /// она должна делать это с анимацией дымка, которую мы используем при переодевании … с места
         /// исчезновения взрыв дыма и в месте появления»): she vanishes in a puff where she stands
@@ -79,9 +61,8 @@ namespace Astra.Unity
         /// (<c>teleport_in</c>) — the dress smoke's own swap lead; PuffDone later <c>teleport_done</c>
         /// lets it go. Her animation set throws the smoke (astra-companion's teleport rows).</summary>
         const float Vanish = 0.12f, PuffDone = 1f;
-        /// <summary>She means to go once she wants this fast; wanting to stand, she stops below StopSnap
-        /// (the ramp's tail alone crept on at millimetres a second for seconds).</summary>
-        const float SetOff = 0.05f, StopSnap = 0.02f;
+        /// <summary>She means to go once she wants this fast.</summary>
+        const float SetOff = 0.05f;
 
         enum Mode { Idle, Follow, Roam }
 
@@ -119,8 +100,8 @@ namespace Astra.Unity
         float tripAngle, tripDistance, tripLeft, side = 1;
         // Your pace eased (PaceTau) and your position as she walks with you (SeeTau).
         Vector3 paceVel, seen;
-        // Her gait: her travel heading (radians, from +x toward +z), her speed and how fast it changes.
-        float heading, speed, acc;
+        // Her gait: her travel heading, her speed and how fast it changes.
+        Gait gait;
         // A teleport under way: vanishing in her puff, then how long until teleport_done.
         float vanishLeft, doneLeft;
 
@@ -167,7 +148,7 @@ namespace Astra.Unity
             {
                 // Vanishing in her puff: she stands in it, then is put near you.
                 vel.x = vel.z = 0;
-                speed = acc = 0;
+                gait.Stop();
                 Ground(f, dt);
                 if ((vanishLeft -= dt) > 0) return;
                 Teleport(f, target, ahead);
@@ -196,7 +177,7 @@ namespace Astra.Unity
                 vanishLeft = Vanish;
                 doneLeft = 0; // an arrival still settling: its teleport_done would cut this puff short
                 vel.x = vel.z = 0;
-                speed = acc = 0;
+                gait.Stop();
                 return;
             }
 
@@ -229,21 +210,21 @@ namespace Astra.Unity
             // turning on the spot first (taken again every frame she meant to go, a stroll behind her
             // never started: 7 of 60, 2026-12-06).
             float wantFlat = new Vector3(want.x, 0, want.z).magnitude;
-            if (speed < 0.05f && wantFlat <= SetOff) heading = Mathf.Atan2(her.Facing.z, her.Facing.x);
-            Gait(want, dt);
-            var horizontal = new Vector3(Mathf.Cos(heading), 0, Mathf.Sin(heading)) * speed;
+            if (gait.Speed < 0.05f && wantFlat <= SetOff) gait.Heading = Mathf.Atan2(her.Facing.z, her.Facing.x);
+            gait.Step(want, dt);
+            var horizontal = gait.Velocity;
             var moved = Slide(f, horizontal * dt);
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away).
             float nearer = Vector3.Dot(new Vector3(moved.x, 0, moved.z), towardYou);
             if (flat < s.KeepDistance && nearer > 0)
             {
                 moved -= towardYou * nearer;
-                speed = new Vector3(moved.x, 0, moved.z).magnitude / dt;
-                acc = Mathf.Min(acc, 0);
+                gait.Speed = new Vector3(moved.x, 0, moved.z).magnitude / dt;
+                gait.Change = Mathf.Min(gait.Change, 0);
             }
             bool blocked = horizontal.magnitude > 0.5f && moved.magnitude < 0.1f * horizontal.magnitude * dt;
             // Up against a wall her stride is the wall's: no speed builds up into it.
-            if (blocked) speed = Mathf.Min(speed, new Vector3(moved.x, 0, moved.z).magnitude / dt + 0.5f);
+            if (blocked) gait.Speed = Mathf.Min(gait.Speed, new Vector3(moved.x, 0, moved.z).magnitude / dt + 0.5f);
             // Stuck while following: she soon appears near you. Stuck while roaming: the stroll ends.
             stuckTime = blocked && mode == Mode.Follow ? stuckTime + dt : 0;
             if (blocked && mode == Mode.Roam) roamLeft = Mathf.Min(roamLeft, 0.4f);
@@ -262,7 +243,7 @@ namespace Astra.Unity
             // setting off: she turns the way she will go (her gait's heading) before she walks
             bool settingOff = going <= 0.3f && wantFlat > SetOff;
             var face = going > 0.3f ? new Vector3(vel.x, 0, vel.z)
-                : settingOff ? new Vector3(Mathf.Cos(heading), 0, Mathf.Sin(heading)) : toLook;
+                : settingOff ? gait.Direction : toLook;
             bool near = flat < Mathf.Max(2.5f, s.KeepDistance * 1.5f);
             if (near) lookAroundLeft = 0;
             if (going > 0.3f || settingOff) turning = false;
@@ -318,7 +299,7 @@ namespace Astra.Unity
                 }
                 float left = flat - stopAt;
                 float sp = Mathf.Min(WalkUpTop, WalkUp + Mathf.Max(0, left - 1f) * WalkUpPerUnit, s.MaxSpeed);
-                return towardPlayer * Mathf.Min(sp, ArriveSpeed(left) + 0.3f);
+                return towardPlayer * Mathf.Min(sp, gait.ArriveSpeed(left) + 0.3f);
             }
             // You walk: she keeps her place beside you, on the side she is on (switching only once
             // she is clearly on the other — you turned round): your pace along your heading, a little
@@ -339,49 +320,6 @@ namespace Astra.Unity
             // Never faster than her top speed — unless you are: then a little faster than you, so you
             // do not leave her behind for good (a horse, a car: she is put near you in her puff).
             return Vector3.ClampMagnitude(want, Mathf.Max(s.MaxSpeed, Mathf.Min(eased + 1f, s.MaxSpeed * 1.25f)));
-        }
-
-        /// <summary>The speed she slows into a stop <paramref name="left"/> units on at: Arrive's, begun her
-        /// gait's own lag (SpeedTau) earlier — from the plain law she still walked ~0.7 where a stroll
-        /// ended and ran 0.3–0.5 past it (2026-12-06).</summary>
-        float ArriveSpeed(float left) => Mathf.Sqrt(2 * Arrive * Mathf.Max(0, left - speed * SpeedTau));
-
-        /// <summary>Her gait toward the velocity she wants: her heading turns at most Lateral / speed
-        /// (TurnMax from a stand), she slows into a sharp turn, and her speed changes at most Accel up
-        /// and Brake down, the change coming in at JerkUp / JerkDown.</summary>
-        void Gait(Vector3 want, float dt)
-        {
-            float wantMag = new Vector3(want.x, 0, want.z).magnitude;
-            float spWant = 0;
-            if (wantMag > 1e-3f)
-            {
-                float err = Mathf.DeltaAngle(heading * Mathf.Rad2Deg, Mathf.Atan2(want.z, want.x) * Mathf.Rad2Deg) * Mathf.Deg2Rad;
-                float rate = Mathf.Min(TurnMax, Lateral / Mathf.Max(speed, 1e-3f)) * dt;
-                float turn = Mathf.Clamp(err, -rate, rate);
-                heading += turn;
-                err -= turn;
-                spWant = wantMag * Mathf.Clamp01(Mathf.Cos(err));
-            }
-            float aWant = Mathf.Clamp((spWant - speed) / SpeedTau, -Brake, Mathf.Min(AccelTop, Accel + AccelPer * spWant));
-            acc += Mathf.Clamp(aWant - acc, -JerkDown * dt, JerkUp * dt);
-            float sp = speed + acc * dt;
-            // never past the speed she wants on her way to it (the ramp's own lag)
-            if ((acc > 0 && speed <= spWant && sp > spWant) || (acc < 0 && speed >= spWant && sp < spWant))
-            {
-                sp = spWant;
-                acc = 0;
-            }
-            if (sp <= 0)
-            {
-                sp = 0;
-                acc = Mathf.Max(acc, 0);
-            }
-            if (spWant <= 0 && sp < StopSnap)
-            {
-                sp = 0;
-                acc = 0;
-            }
-            speed = sp;
         }
 
         void Idle(FrameContext f, float pace, float dt)
@@ -461,7 +399,7 @@ namespace Astra.Unity
                 BeginIdle(lookAround: true);
                 return Vector3.zero;
             }
-            return to / d * Mathf.Min(roamSpeed, ArriveSpeed(d) + 0.2f);
+            return to / d * Mathf.Min(roamSpeed, gait.ArriveSpeed(d) + 0.2f);
         }
 
         float Range(float a, float b) => a + (float)rng.NextDouble() * (b - a);
@@ -528,8 +466,7 @@ namespace Astra.Unity
             her.Placed = true;
             her.Airborne = false;
             vel = Vector3.zero;
-            speed = acc = 0;
-            heading = Mathf.Atan2(her.Facing.z, her.Facing.x);
+            gait = Gait.Standing(her.Facing);
             stuckTime = 0;
             airTime = 0;
             vanishLeft = 0;
@@ -547,7 +484,7 @@ namespace Astra.Unity
             if (dt <= 0 || !f.Her.Placed) return;
             // Not a Step: the next Step sees the gap and reseeds what it knows of the player.
             vel.x = vel.z = 0;
-            speed = acc = 0;
+            gait.Stop();
             mode = Mode.Idle;
             Ground(f, dt);
             f.Her.Airborne = airTime > 0.12f;
@@ -564,7 +501,7 @@ namespace Astra.Unity
             walking = 0;
             stuckTime = 0;
             vel.x = vel.z = 0;
-            speed = acc = 0;
+            gait.Stop();
             // Standing already, she keeps her countdown to a stroll: a brain that takes a frame now
             // and then must not keep her from ever roaming.
             if (mode != Mode.Idle) BeginIdle(lookAround: false);
