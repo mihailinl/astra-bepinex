@@ -254,6 +254,7 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius`) |
 | `GroundMask` | the layers she walks on |
 | `Raycast`, `CapsuleCast`, `GroundBelow` | physics queries that skip the player's own colliders and triggers |
+| `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: the highest walkable face under a disc (a crack narrower than it is no hole; a body the physics moves is no ground) |
 | `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: in front at a side first, then the sides, then straight ahead, then behind; false when there is none |
 | `Hold(lookAt)` | stay where she is under gravity, turned toward `lookAt` |
 
@@ -289,6 +290,26 @@ if (gait.Speed > 0.05f)
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the
 horizontal plane is the gait's: her height (ground, gravity, a fall) stays the brain's.
+
+### Her height: `Footing`
+
+The gait moves her across; `Footing` keeps her height, as the stock follower's own does: on the
+ground under her foot, a stair up (`StepUp`, 0.45) or down (`StepDown`, 0.6) at once, past that a fall
+with gravity until she lands, `Her.Airborne` once she has fallen 0.12 s. Keep one per body she has
+(a carry and a brain each keep their own) and `Reset()` it when another brain had her.
+
+```csharp
+readonly Footing feet = new Footing();
+// every frame, after your step across:
+feet.Step(f, next, gait.Direction);   // next.y: your path's height, kept only where there is no ground within LookDown (30)
+if (!feet.Airborne) TryTakeTheItem(); // never mid-fall; feet.Landed: she came down this frame
+// she comes out somewhere (a door, a spot out of sight, a teleport): on the ground there at once
+feet.Put(f, door, inward);
+```
+
+`HoldWithoutGround = false` lets her fall where there is nothing below at all (the follower, which
+puts her back near the player after 3 s in the air). `Step`'s `carried` is how far what she stands on
+moved her this frame (a ship): added first, so its rise is never her fall.
 
 ### The way round walls: `UsePathHint`
 

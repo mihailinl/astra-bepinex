@@ -343,6 +343,18 @@ namespace Astra.Sdk
             Raycast(point, Vector3.down, reach, out hit) && hit.normal.y > 0.5f;
 
         /// <summary>
+        /// The ground a FOOT stands on: the highest walkable surface (facing up) under a disc of
+        /// <paramref name="radius"/> at <paramref name="point"/>, within <paramref name="reach"/> below it.
+        /// Unlike <see cref="GroundBelow"/>'s one thin ray, a crack narrower than the disc is no hole (PEAK's
+        /// basalt columns, 2026-12-12), and a body the physics moves (a rigidbody that is not kinematic) is
+        /// no ground. The hit's point and normal are the face's own, read straight down where the disc met
+        /// it (at an edge a swept sphere's own normal points at its centre). <see cref="Footing"/> keeps her
+        /// on it.
+        /// </summary>
+        public bool SupportBelow(Vector3 point, float reach, float radius, out RaycastHit hit) =>
+            Astra.Unity.Compat.Support(point, radius, reach, GroundMask, Ignore, 0.5f, out hit);
+
+        /// <summary>
         /// A spot about <paramref name="distance"/> from <paramref name="feet"/> where she can stand:
         /// walkable ground within a metre of the feet's height, nothing solid between it and the
         /// player's chest. Tried in front at a side first (where a first-person player sees her and a

@@ -149,6 +149,61 @@ namespace Astra.Unity
             return Nearest(n, ignore, out nearest);
         }
 
+        // The sphere's hits, copied out of PhysicsQuery.Hits: reading a face again below casts into that buffer.
+        static readonly RaycastHit[] supports = new RaycastHit[32];
+
+        /// <summary>
+        /// The highest surface facing up (<c>normal.y</c> above <paramref name="minUp"/>) under a disc of
+        /// <paramref name="radius"/> at <paramref name="top"/>, within <paramref name="reach"/> below it: a
+        /// sphere swept down. A crack narrower than the disc is no hole under her (PEAK's basalt columns,
+        /// 2026-12-12: a thin ray fell between them), and a body the physics moves (a rigidbody that is not
+        /// kinematic: a crate, a ragdoll) is no ground. Where the sphere meets an EDGE its normal points from
+        /// the edge to its centre, not up the face (a column's rim read as a wall): each face is read again
+        /// by a short ray straight down there, and that ray's hit (the face's own point and normal) is
+        /// what is returned.
+        /// </summary>
+        public static bool Support(Vector3 top, float radius, float reach, int mask, HashSet<int> ignore, float minUp, out RaycastHit best)
+        {
+            best = default;
+            var start = top + Vector3.up * radius;
+            int n = Physics.SphereCastNonAlloc(start, radius, Vector3.down, PhysicsQuery.Hits, reach, mask, QueryTriggerInteraction.Ignore);
+            int kept = 0;
+            for (int i = 0; i < n && kept < supports.Length; i++)
+            {
+                var h = PhysicsQuery.Hits[i];
+                var c = h.collider;
+                if (c == null || ignore.Contains(c.GetInstanceID())) continue;
+                // Started inside it (distance 0, no point): a wall she stands against, not ground below.
+                if (h.distance <= 0f && h.point == Vector3.zero) continue;
+                var body = h.rigidbody;
+                if (body != null && !body.isKinematic) continue;
+                supports[kept++] = h;
+            }
+            bool found = false;
+            for (int i = 0; i < kept; i++)
+            {
+                var h = supports[i];
+                var face = h;
+                // Off the sphere's centre toward the edge it met, a centimetre into the face, from just above.
+                var centre = start + Vector3.down * h.distance;
+                var outward = new Vector3(h.point.x - centre.x, 0, h.point.z - centre.z);
+                outward = outward.sqrMagnitude > 1e-8f ? outward.normalized * 0.01f : Vector3.zero;
+                int m = Physics.RaycastNonAlloc(h.point + outward + Vector3.up * 0.05f, Vector3.down, PhysicsQuery.Hits, 0.15f, mask, QueryTriggerInteraction.Ignore);
+                for (int j = 0; j < m; j++)
+                {
+                    var r = PhysicsQuery.Hits[j];
+                    if (r.collider != h.collider || (r.distance <= 0f && r.point == Vector3.zero)) continue;
+                    face = r;
+                    break;
+                }
+                if (face.normal.y <= minUp) continue;
+                if (found && face.point.y <= best.point.y) continue;
+                best = face;
+                found = true;
+            }
+            return found;
+        }
+
         static bool Nearest(int n, HashSet<int> ignore, out RaycastHit nearest)
         {
             nearest = default;

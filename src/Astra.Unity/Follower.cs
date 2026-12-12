@@ -27,11 +27,9 @@ namespace Astra.Unity
     /// </summary>
     sealed class FollowBrain : IBrain
     {
-        const float Gravity = 9.81f;
         const float Radius = 0.25f;
         const float Height = 1.6f;
-        const float StepUp = 0.45f;   // her capsule starts this high, so a stair or a kerb never blocks her
-        const float StepDown = 0.6f;  // she follows the ground this far down before she counts as falling
+        const float StepUp = FootingLaw.StepUp; // her capsule starts this high, so a stair or a kerb never blocks her
         const float Skin = 0.02f;
         /// <summary>The player counts as going somewhere above this pace (units per second)…</summary>
         const float Walking = 0.8f;
@@ -73,7 +71,11 @@ namespace Astra.Unity
         Mode mode;
         Vector3 vel;
         bool havePlayer;
-        float airTime, walking;
+        float walking;
+        // Her height: on the ground under her foot (a crack between basalt columns is no hole: PEAK,
+        // 2026-12-12), falling past a step down; with nothing below at all she falls (and is put near you
+        // after 3 s). The same Footing a brain that walks her itself keeps.
+        readonly Footing feet = new Footing { HoldWithoutGround = false };
         // Held up: her headway over the last seconds she meant to go (Astra.Bridge.Headway holds the law
         // and its reasons), and what her step last met, for the log.
         readonly Headway headway = new Headway();
@@ -157,7 +159,7 @@ namespace Astra.Unity
                 // Vanishing in her puff: she stands in it, then is put near you.
                 vel.x = vel.z = 0;
                 gait.Stop();
-                Ground(f, dt);
+                feet.Step(f, her.Position);
                 if ((vanishLeft -= dt) > 0) return;
                 Teleport(f, target, ahead);
                 return;
@@ -185,10 +187,10 @@ namespace Astra.Unity
             bool noWay = mode == Mode.Follow && paths.NoWayFor > PathLaw.NoWayFor && headway.HeldUp(Headway.NoWayAfter);
             float round = mode == Mode.Follow && paths.Bent ? paths.Remaining(her.Position) : 0;
             if (flat > s.TeleportDistance || Mathf.Abs(toPlayer.y) > s.TeleportDistance
-                || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuck || airTime > 3f
+                || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuck || feet.AirTime > 3f
                 || noWay || round > PathLaw.LongerThan * s.TeleportDistance)
             {
-                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, {(stuck ? $"held up (her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, against {StoppedBy}), " : "")}in the air {airTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}");
+                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, {(stuck ? $"held up (her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, against {StoppedBy}), " : "")}in the air {feet.AirTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}");
                 f.Cues.Trigger("teleport_out");
                 vanishLeft = Vanish;
                 doneLeft = 0; // an arrival still settling: its teleport_done would cut this puff short
@@ -271,9 +273,8 @@ namespace Astra.Unity
                 Note?.Invoke($"held up: her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, you {flat:0.0} away, against {StoppedBy}");
             }
             her.Position += moved;
-            vel = new Vector3(moved.x / dt, vel.y, moved.z / dt);
-            Ground(f, dt);
-            her.Airborne = airTime > 0.12f;
+            vel = new Vector3(moved.x / dt, 0, moved.z / dt);
+            feet.Step(f, her.Position);
 
             // Face where she goes. Standing, she turns to you — from a little way off once you are
             // well to her side, close by (you came up to her) to your face almost at once — and
@@ -302,7 +303,7 @@ namespace Astra.Unity
             if (Verbose && (statusIn -= dt) <= 0)
             {
                 statusIn = 5f;
-                Note?.Invoke($"{mode}: you {flat:0.0} away, your pace {pace:0.00}, {(airTime > 0 ? $"in the air {airTime:0.0} s" : "on the ground")}, roams in {Mathf.Max(0, idleLeft):0.0} s (RoamRadius {s.RoamRadius:0.#})");
+                Note?.Invoke($"{mode}: you {flat:0.0} away, your pace {pace:0.00}, {(feet.AirTime > 0 ? $"in the air {feet.AirTime:0.0} s" : "on the ground")}, roams in {Mathf.Max(0, idleLeft):0.0} s (RoamRadius {s.RoamRadius:0.#})");
             }
         }
 
@@ -377,7 +378,7 @@ namespace Astra.Unity
         void Idle(FrameContext f, float pace, float dt)
         {
             lookAroundLeft -= dt;
-            if (f.Follow.RoamRadius <= 0 || airTime > 0) return;
+            if (f.Follow.RoamRadius <= 0 || feet.AirTime > 0) return;
             // Roam only while you stand about: you walking within her leash is no time to wander.
             if (pace > Walking) idleLeft = Mathf.Max(idleLeft, 1.5f);
             idleLeft -= dt;
@@ -412,7 +413,7 @@ namespace Astra.Unity
             if (look == Vector3.zero) look = Vector3.forward;
             float near = Mathf.Max(s.KeepDistance * 1.2f, 1f);
             if (s.RoamRadius <= near) return false;
-            int tooNear = 0, noGround = 0, steep = 0, blocked = 0;
+            int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0;
             for (int i = 0; i < 12; i++)
             {
                 float angle = rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
@@ -422,8 +423,17 @@ namespace Astra.Unity
                 if (across < 1.5f) { tooNear++; continue; }
                 // The ground is looked for over the height a 30° slope climbs on the way there.
                 float rise = Mathf.Max(1.2f, across * 0.6f);
-                if (!f.GroundBelow(new Vector3(at.x, her.y + rise + 0.5f, at.z), 2 * rise + 0.5f, out var ground)) { noGround++; continue; }
+                var above = new Vector3(at.x, her.y + rise + 0.5f, at.z);
+                if (!f.GroundBelow(above, 2 * rise + 0.5f, out var ground)) { noGround++; continue; }
                 if (Mathf.Abs(ground.point.y - her.y) > rise) { steep++; continue; }
+                // Ground she can stand on wherever she stops near it (her gait halts within ArrivedWithin of
+                // it): no higher ground around it than under it — a spot over a crack between basalt columns,
+                // or at a step's foot, is not one (PEAK, 2026-12-12: she fell in and was put back in her puff).
+                if (!f.SupportBelow(above, 2 * rise + 0.5f, Gait.ArrivedWithin, out var footing) || footing.point.y - ground.point.y > 0.15f)
+                {
+                    uneven++;
+                    continue;
+                }
                 var from = her + Vector3.up * 1.2f;
                 var path = ground.point + Vector3.up * 1.2f - from;
                 if (f.Raycast(from, path, path.magnitude, out var wall))
@@ -441,7 +451,7 @@ namespace Astra.Unity
             if (Verbose && (failNoteIn -= 1) <= 0)
             {
                 failNoteIn = 3;
-                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {blocked} blocked)");
+                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked)");
             }
             return false;
         }
@@ -492,29 +502,6 @@ namespace Astra.Unity
         string StoppedBy => stoppedBy == null ? "nothing"
             : $"'{stoppedBy.name}' (layer {LayerMask.LayerToName(stoppedBy.gameObject.layer)})";
 
-        /// <summary>Stick to the ground below her, or fall.</summary>
-        void Ground(FrameContext f, float dt)
-        {
-            var her = f.Her;
-            float reach = StepUp + StepDown + Mathf.Max(0, -vel.y * dt);
-            bool hit = f.Raycast(her.Position + Vector3.up * StepUp, Vector3.down, reach, out var ground);
-            if (hit && vel.y <= 0.01f && ground.normal.y > 0.5f)
-            {
-                her.Position.y = ground.point.y;
-                vel.y = 0;
-                airTime = 0;
-                return;
-            }
-            vel.y -= Gravity * dt;
-            her.Position.y += vel.y * dt;
-            airTime += dt;
-            if (hit && her.Position.y < ground.point.y)
-            {
-                her.Position.y = ground.point.y;
-                vel.y = 0;
-            }
-        }
-
         /// <summary>A spot near the player she can stand on (in front at a side first:
         /// <see cref="FrameContext.TrySpotNear"/>); only when there is none at all, the player's own
         /// feet. She arrives facing the player.</summary>
@@ -533,7 +520,7 @@ namespace Astra.Unity
             gait = Gait.Standing(her.Facing);
             headway.Reset();
             stoppedBy = null;
-            airTime = 0;
+            feet.Reset();
             vanishLeft = 0;
             paths.Reset();
             BeginIdle(lookAround: false);
@@ -552,8 +539,7 @@ namespace Astra.Unity
             vel.x = vel.z = 0;
             gait.Stop();
             mode = Mode.Idle;
-            Ground(f, dt);
-            f.Her.Airborne = airTime > 0.12f;
+            feet.Step(f, f.Her.Position);
             var face = lookAt - f.Her.Position;
             face.y = 0;
             if (face.sqrMagnitude > 1e-4f && Vector3.Angle(f.Her.Facing, face) > 20f)
@@ -566,6 +552,8 @@ namespace Astra.Unity
             paths.Reset();
             playerVel = Vector3.zero;
             walking = 0;
+            // ...and so is her fall: the other brain put her where she is.
+            feet.Reset();
             // ...and so is how held up she was: another brain's frames are no part of her walk.
             headway.Reset();
             vel.x = vel.z = 0;
