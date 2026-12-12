@@ -7,7 +7,7 @@ namespace Astra.Sdk
     /// <summary>
     /// Her FEET for a brain that walks her itself (a carry, a path, boarding a ship): it moves her across,
     /// this keeps her height. She stands on the ground under her (<see cref="FrameContext.SupportBelow"/>:
-    /// a crack narrower than her foot is no hole, a body the physics moves is no ground), steps up at most
+    /// a crack narrower than her foot is no hole), steps up at most
     /// <see cref="StepUp"/> a frame and down at most <see cref="StepDown"/>; past that she falls with
     /// gravity until she lands, <see cref="Her.Airborne"/> once she has fallen 0.12 s — the stock follower
     /// walks on one of these, so she stands and falls the same under every brain.
@@ -41,6 +41,10 @@ namespace Astra.Sdk
         /// through the world); false lets her fall (the stock follower, which puts her back near the player
         /// after 3 s in the air).</summary>
         public bool HoldWithoutGround = true;
+        /// <summary>A body the physics moves (a rigidbody that is not kinematic: a crate, a ragdoll) is no
+        /// ground. Off by default: a ship's deck (Valheim) or a cart (R.E.P.O.) is such a body and she stands
+        /// on it.</summary>
+        public bool SkipMovingBodies;
 
         float fall, air;
 
@@ -73,7 +77,7 @@ namespace Astra.Sdk
         public void Put(FrameContext f, Vector3 at, Vector3 facing = default)
         {
             var her = f.Her;
-            OnGround = f.SupportBelow(at + Vector3.up * StepUp, StepUp + LookDown, Radius, out var ground);
+            OnGround = f.SupportBelow(at + Vector3.up * StepUp, StepUp + LookDown, Radius, out var ground, SkipMovingBodies, StepUp);
             Ground = ground;
             if (OnGround) at.y = ground.point.y;
             Reset();
@@ -98,7 +102,7 @@ namespace Astra.Sdk
             at += carried;
             // Her own height (a step up at most from where she is), not the path's: never a climb in one frame.
             float y = her.Placed ? her.Position.y + carried.y : at.y;
-            OnGround = f.SupportBelow(new Vector3(at.x, y + StepUp, at.z), StepUp + LookDown, Radius, out var ground);
+            OnGround = f.SupportBelow(new Vector3(at.x, y + StepUp, at.z), StepUp + LookDown, Radius, out var ground, SkipMovingBodies, StepUp);
             Ground = ground;
             y = FootingLaw.Step(y, OnGround ? ground.point.y : float.NaN, at.y, HoldWithoutGround, StepUp, StepDown, dt,
                 ref fall, ref air, out bool landed);

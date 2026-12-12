@@ -254,7 +254,7 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius`) |
 | `GroundMask` | the layers she walks on |
 | `Raycast`, `CapsuleCast`, `GroundBelow` | physics queries that skip the player's own colliders and triggers |
-| `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: the highest walkable face under a disc (a crack narrower than it is no hole; a body the physics moves is no ground) |
+| `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: under its centre, or where that is a hole deeper than a step, the highest walkable face under a disc (a crack narrower than it is no hole); `skipMovingBodies` leaves out bodies the physics moves |
 | `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: in front at a side first, then the sides, then straight ahead, then behind; false when there is none |
 | `Hold(lookAt)` | stay where she is under gravity, turned toward `lookAt` |
 

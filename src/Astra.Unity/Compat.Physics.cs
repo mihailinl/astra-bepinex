@@ -149,44 +149,57 @@ namespace Astra.Unity
             return Nearest(n, ignore, out nearest);
         }
 
-        // The sphere's hits, copied out of PhysicsQuery.Hits: reading a face again below casts into that buffer.
+        // The sphere's hits, copied out of PhysicsQuery.Hits: reading a face again casts into that buffer.
         static readonly RaycastHit[] supports = new RaycastHit[32];
 
         /// <summary>
-        /// The highest surface facing up (<c>normal.y</c> above <paramref name="minUp"/>) under a disc of
-        /// <paramref name="radius"/> at <paramref name="top"/>, within <paramref name="reach"/> below it: a
-        /// sphere swept down. A crack narrower than the disc is no hole under her (PEAK's basalt columns,
-        /// 2026-12-12: a thin ray fell between them), and a body the physics moves (a rigidbody that is not
-        /// kinematic: a crate, a ragdoll) is no ground. Where the sphere meets an EDGE its normal points from
-        /// the edge to its centre, not up the face (a column's rim read as a wall): each face is read again
-        /// by a short ray straight down there, and that ray's hit (the face's own point and normal) is
-        /// what is returned.
+        /// The ground a foot stands on at <paramref name="top"/>, within <paramref name="reach"/> below it
+        /// (a surface facing up: <c>normal.y</c> above <paramref name="minUp"/>). Under the foot's centre
+        /// first, by a ray — unless there it is a hole deeper than <paramref name="climbOut"/> below the ground
+        /// around it, or no ground at all: then the highest walkable face under a disc of
+        /// <paramref name="radius"/> (a sphere swept down), so a crack narrower than the disc is no hole
+        /// (PEAK's basalt columns, 2026-12-12: a thin ray fell between them). The centre wins otherwise, so
+        /// beside a kerb or a crate lower than a step she stands on the ground under her, not on the kerb's
+        /// edge a disc away. Where the sphere meets an EDGE its normal points from the edge to its centre,
+        /// not up the face (a column's rim read as a wall): each face it met is read again by a short ray
+        /// straight down there, and that ray's hit (the face's own point and normal) is what is returned.
+        /// <paramref name="skipMovingBodies"/>: a body the physics moves (a rigidbody that is not kinematic:
+        /// a crate, a ragdoll) is no ground — off by default, since a ship's deck or a cart is one.
         /// </summary>
-        public static bool Support(Vector3 top, float radius, float reach, int mask, HashSet<int> ignore, float minUp, out RaycastHit best)
+        public static bool Support(Vector3 top, float radius, float reach, int mask, HashSet<int> ignore, float minUp,
+            float climbOut, bool skipMovingBodies, out RaycastHit best)
         {
+            // Under the centre: the nearest hit straight down that counts, if it faces up.
+            int n = Physics.RaycastNonAlloc(top, Vector3.down, PhysicsQuery.Hits, reach, mask, QueryTriggerInteraction.Ignore);
+            bool centre = false;
+            var under = default(RaycastHit);
+            for (int i = 0; i < n; i++)
+            {
+                var h = PhysicsQuery.Hits[i];
+                if (!Counts(h, ignore, skipMovingBodies) || (centre && h.distance >= under.distance)) continue;
+                under = h;
+                centre = true;
+            }
+            centre &= under.normal.y > minUp;
+
+            // Under the disc: the highest face that faces up.
             best = default;
             var start = top + Vector3.up * radius;
-            int n = Physics.SphereCastNonAlloc(start, radius, Vector3.down, PhysicsQuery.Hits, reach, mask, QueryTriggerInteraction.Ignore);
+            n = Physics.SphereCastNonAlloc(start, radius, Vector3.down, PhysicsQuery.Hits, reach, mask, QueryTriggerInteraction.Ignore);
             int kept = 0;
             for (int i = 0; i < n && kept < supports.Length; i++)
             {
                 var h = PhysicsQuery.Hits[i];
-                var c = h.collider;
-                if (c == null || ignore.Contains(c.GetInstanceID())) continue;
-                // Started inside it (distance 0, no point): a wall she stands against, not ground below.
-                if (h.distance <= 0f && h.point == Vector3.zero) continue;
-                var body = h.rigidbody;
-                if (body != null && !body.isKinematic) continue;
-                supports[kept++] = h;
+                if (Counts(h, ignore, skipMovingBodies)) supports[kept++] = h;
             }
-            bool found = false;
+            bool disc = false;
             for (int i = 0; i < kept; i++)
             {
                 var h = supports[i];
                 var face = h;
                 // Off the sphere's centre toward the edge it met, a centimetre into the face, from just above.
-                var centre = start + Vector3.down * h.distance;
-                var outward = new Vector3(h.point.x - centre.x, 0, h.point.z - centre.z);
+                var centreAt = start + Vector3.down * h.distance;
+                var outward = new Vector3(h.point.x - centreAt.x, 0, h.point.z - centreAt.z);
                 outward = outward.sqrMagnitude > 1e-8f ? outward.normalized * 0.01f : Vector3.zero;
                 int m = Physics.RaycastNonAlloc(h.point + outward + Vector3.up * 0.05f, Vector3.down, PhysicsQuery.Hits, 0.15f, mask, QueryTriggerInteraction.Ignore);
                 for (int j = 0; j < m; j++)
@@ -197,11 +210,29 @@ namespace Astra.Unity
                     break;
                 }
                 if (face.normal.y <= minUp) continue;
-                if (found && face.point.y <= best.point.y) continue;
+                if (disc && face.point.y <= best.point.y) continue;
                 best = face;
-                found = true;
+                disc = true;
             }
-            return found;
+
+            // The centre, unless it is a hole she could not step out of.
+            if (centre && (!disc || under.point.y >= best.point.y - climbOut))
+            {
+                best = under;
+                return true;
+            }
+            return disc;
+        }
+
+        // Started inside it (distance 0, no point): a wall she stands against, not ground below.
+        static bool Counts(RaycastHit h, HashSet<int> ignore, bool skipMovingBodies)
+        {
+            var c = h.collider;
+            if (c == null || ignore.Contains(c.GetInstanceID())) return false;
+            if (h.distance <= 0f && h.point == Vector3.zero) return false;
+            if (!skipMovingBodies) return true;
+            var body = h.rigidbody;
+            return body == null || body.isKinematic;
         }
 
         static bool Nearest(int n, HashSet<int> ignore, out RaycastHit nearest)

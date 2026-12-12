@@ -343,16 +343,19 @@ namespace Astra.Sdk
             Raycast(point, Vector3.down, reach, out hit) && hit.normal.y > 0.5f;
 
         /// <summary>
-        /// The ground a FOOT stands on: the highest walkable surface (facing up) under a disc of
-        /// <paramref name="radius"/> at <paramref name="point"/>, within <paramref name="reach"/> below it.
-        /// Unlike <see cref="GroundBelow"/>'s one thin ray, a crack narrower than the disc is no hole (PEAK's
-        /// basalt columns, 2026-12-12), and a body the physics moves (a rigidbody that is not kinematic) is
-        /// no ground. The hit's point and normal are the face's own, read straight down where the disc met
-        /// it (at an edge a swept sphere's own normal points at its centre). <see cref="Footing"/> keeps her
-        /// on it.
+        /// The ground a FOOT stands on at <paramref name="point"/>, within <paramref name="reach"/> below it:
+        /// walkable ground (facing up) under the foot's centre — unless there it is a hole deeper than
+        /// <paramref name="stepUp"/> below the ground around it, or none: then the highest walkable face
+        /// under a disc of <paramref name="radius"/>. Unlike <see cref="GroundBelow"/>'s one thin ray, a crack
+        /// narrower than the disc is no hole (PEAK's basalt columns, 2026-12-12); beside a kerb lower than a
+        /// step she still stands on the ground under her. The hit's point and normal are the face's own.
+        /// <paramref name="skipMovingBodies"/>: a body the physics moves (a rigidbody that is not kinematic:
+        /// a crate, a ragdoll) is no ground — off by default (a ship's deck, a cart are such bodies).
+        /// <see cref="Footing"/> keeps her on it.
         /// </summary>
-        public bool SupportBelow(Vector3 point, float reach, float radius, out RaycastHit hit) =>
-            Astra.Unity.Compat.Support(point, radius, reach, GroundMask, Ignore, 0.5f, out hit);
+        public bool SupportBelow(Vector3 point, float reach, float radius, out RaycastHit hit,
+            bool skipMovingBodies = false, float stepUp = FootingLaw.StepUp) =>
+            Astra.Unity.Compat.Support(point, radius, reach, GroundMask, Ignore, 0.5f, stepUp, skipMovingBodies, out hit);
 
         /// <summary>
         /// A spot about <paramref name="distance"/> from <paramref name="feet"/> where she can stand:
