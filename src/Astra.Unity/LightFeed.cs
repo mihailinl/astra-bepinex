@@ -704,7 +704,8 @@ namespace Astra.Unity
                 if (reach <= 0.01f) continue;
                 float d = Vector3.Distance(at, chest);
                 float window = Window(d, l.range);
-                var c = Rgb(l);
+                // HDRP's per-light dimmer of what it gives surfaces, as the sun's (1 elsewhere).
+                var c = Rgb(l) * Compat.LightDimmer(l);
                 float peak = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
                 if (window <= 1e-4f || peak <= 1e-4f) continue;
                 // Its strength in the engine's law (inverse square, windowed to zero at the range),
@@ -730,7 +731,10 @@ namespace Astra.Unity
                 // What the engine makes of it at her chest (intensity × window / d², its colour, the
                 // cone), as the fog around her scatters it: × π (DirectScale holds a Lambert's 1/π)
                 // × the phase function averaged over every way, 1/(4π), × its volumetric dimmer.
-                lampFog += c * (Falloff(l, d) * DirectScale * reach * Cone(l, chest) * 0.25f * Compat.VolumetricDimmer(l));
+                // The fog's own dimmer in place of the surfaces' (as the sun's fog has it).
+                float lightDimmer = Compat.LightDimmer(l);
+                lampFog += c * (Falloff(l, d) * DirectScale * reach * Cone(l, chest) * 0.25f
+                                * (lightDimmer > 1e-4f ? Compat.VolumetricDimmer(l) / lightDimmer : 1f));
                 newLampIds.Add(l.GetInstanceID());
             }
             lastLampIds.Clear();
@@ -790,7 +794,12 @@ namespace Astra.Unity
         float Falloff(Light l, float d)
         {
             if (Physical || GraphicsSettings.currentRenderPipeline != null)
+            {
+                // HDRP with the light's range attenuation off: the plain inverse square up to the range
+                // (clamped at a centimetre, as HDRP's), and nothing past it.
+                if (Physical && !Compat.SmoothRange(l)) return d < l.range ? 1f / Mathf.Max(d * d, 1e-4f) : 0f;
                 return Window(d, l.range) / Mathf.Max(d * d, 1e-4f); // URP and HDRP: inverse square, smooth window
+            }
             float q = d / l.range;
             return 1f / (1f + 25f * q * q) * Mathf.Clamp01((1 - q) * 10f); // Built-in's falloff, to zero at the range
         }
