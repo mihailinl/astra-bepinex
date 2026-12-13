@@ -858,8 +858,8 @@ namespace Astra.Unity
         static bool Held(Light l, Camera camera, GameObject playerRoot)
         {
             // Only a SPOT follows where the player looks (a flashlight). A point light on the player — a
-            // night vision, a glow round them — lights all round, her too (live check 2026-12-14: Lethal
-            // Company's night vision showed the walls by the player while she stayed black).
+            // night vision, a glow round them — lights all round, her too (Lethal Company's night vision: a
+            // 4311 lm point light on the player that shows the walls round them; held, it left her black).
             if (l.type != LightType.Spot) return false;
             var t = l.transform;
             if (camera != null && t.IsChildOf(camera.transform)) return true;
