@@ -212,7 +212,8 @@ namespace Astra.Unity
                 float up = Mathf.Asin(Mathf.Clamp(toward.normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
                 string by = s.Value.Visible < 1f ? Compat.ShadowedBy(chest, toward.normalized, 500f, ignore) : null;
                 float reach = PipelineShadowDistance?.Invoke() ?? 0f;
-                sunNote = $" ('{sun.name}', {up:0}° above the horizon" + (up <= -3f ? ", under it" : by != null ? $", hidden by {by}" : "") +
+                sunNote = $" ('{sun.name}', colour {s.Value.Color.X:0.##}/{s.Value.Color.Y:0.##}/{s.Value.Color.Z:0.##}" +
+                          (sun.useColorTemperature ? $" at {sun.colorTemperature:0} K" : "") + $", {up:0}° above the horizon" + (up <= -3f ? ", under it" : by != null ? $", hidden by {by}" : "") +
                           (sun.shadows == LightShadows.None ? ", casts no shadow" : "") +
                           (reach > 0f && viewFrom.HasValue ? $", her {Vector3.Distance(viewFrom.Value, chest):0} m from the camera, its shadows to {reach:0.#} m" : "") + ")";
             }
@@ -913,10 +914,15 @@ namespace Astra.Unity
         static Color Rgb(Light l)
         {
             var c = l.color;
+            if (QualitySettings.activeColorSpace == ColorSpace.Linear)
+                c = GraphicsSettings.lightsUseLinearIntensity ? c.linear * l.intensity : (c * l.intensity).linear;
+            else c *= l.intensity;
+            // The temperature's colour is linear already: Unity multiplies it in AFTER the filter colour
+            // goes linear (HDRP's own emissive and GI code do the same). Taken to linear with the filter,
+            // as it was, a 5000 K sun came out twice as saturated: her and her fog red in an orange haze.
             if (GraphicsSettings.lightsUseColorTemperature && l.useColorTemperature)
                 c *= Mathf.CorrelatedColorTemperatureToRGB(l.colorTemperature);
-            if (QualitySettings.activeColorSpace != ColorSpace.Linear) return c * l.intensity;
-            return GraphicsSettings.lightsUseLinearIntensity ? c.linear * l.intensity : (c * l.intensity).linear;
+            return c;
         }
 
         /// <summary>Is this light's light already in the light probes she is lit by? A BAKED light (and,
