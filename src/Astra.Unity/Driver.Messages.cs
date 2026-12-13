@@ -55,7 +55,19 @@ namespace Astra.Unity
 #if !IL2CPP
             // Her brightness against the picture about her: HDRP's pass reads it while a tester logs her light.
             if (compositor != null)
-                compositor.Match.Area = light.Detail && hdrp && her.Placed ? LightMatch.AreaOf(cam, her.Position, HerHeight * scale) : null;
+            {
+                bool measure = light.Detail && hdrp && her.Placed;
+                compositor.Match.Area = measure ? LightMatch.AreaOf(cam, her.Position, HerHeight * scale) : null;
+                // The thing beside her: looked for once a second, with the summary; where it is on the
+                // screen, every frame (the camera turns).
+                var thing = !measure ? null : wantSummary ? LightMatch.Beside(cam, her.Position, HerHeight * scale, frame.Player?.Root?.transform) : compositor.Match.Reference;
+                if (thing is LightMatch.Thing t && LightMatch.Middle(cam, t.Bounds) is Rect area)
+                {
+                    t.Area = area;
+                    compositor.Match.Reference = t;
+                }
+                else compositor.Match.Reference = null;
+            }
 #endif
             if (wantSummary)
             {

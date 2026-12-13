@@ -79,31 +79,45 @@ namespace Astra.Unity
                 if (c == null || !c.PrepareForPass(ctx.hdCamera.camera, intoTexture: true, block)) return;
                 var match = c.Match;
                 var box = default(RectInt);
-                bool read = match.Due && Box(ctx, match.Area.Value, match.RowsFromTop, out box);
+                bool read = match.Due && Box(ctx, match.Area.Value, match.RowsFromTop, LightMatch.MaxSide, out box);
+                var refBox = default(RectInt);
+                bool withRef = read && match.Reference is LightMatch.Thing thing && Box(ctx, thing.Area, match.RowsFromTop, LightMatch.ReferenceSide, out refBox, least: 2);
                 if (read) Read(ctx, box, match, isBefore: true);
+                // The thing beside her, as the world shows it before she is drawn.
+                if (withRef) ReadReference(ctx, refBox, match);
                 CoreUtils.SetRenderTarget(ctx.cmd, ctx.cameraColorBuffer, ctx.cameraDepthBuffer, ClearFlag.None);
                 ctx.cmd.DrawProcedural(Matrix4x4.identity, c.Material, Compositor.DepthBufferPass, MeshTopology.Triangles, 3, 1, block);
                 if (read)
                 {
                     Read(ctx, box, match, isBefore: false);
-                    match.Sent(box.width, box.height, injectionPoint.ToString());
+                    match.Sent(box.width, box.height, injectionPoint.ToString(), withRef);
                 }
             }
 
             /// <summary>The box about her (viewport) in the camera's colour texture, pixels, at most
-            /// <see cref="LightMatch.MaxSide"/> a side about its middle.</summary>
-            static bool Box(CustomPassContext ctx, Rect area, bool rowsFromTop, out RectInt box)
+            /// <paramref name="maxSide"/> a side about its middle, at least <paramref name="least"/>.</summary>
+            static bool Box(CustomPassContext ctx, Rect area, bool rowsFromTop, int maxSide, out RectInt box, int least = 4)
             {
                 int w = ctx.hdCamera.actualWidth, h = ctx.hdCamera.actualHeight;
                 float x0 = area.xMin * w, x1 = area.xMax * w;
                 float y0 = rowsFromTop ? (1f - area.yMax) * h : area.yMin * h;
                 float y1 = rowsFromTop ? (1f - area.yMin) * h : area.yMax * h;
-                int bw = Mathf.Min(LightMatch.MaxSide, Mathf.Max(1, Mathf.RoundToInt(x1 - x0)));
-                int bh = Mathf.Min(LightMatch.MaxSide, Mathf.Max(1, Mathf.RoundToInt(y1 - y0)));
+                int bw = Mathf.Min(maxSide, Mathf.Max(1, Mathf.RoundToInt(x1 - x0)));
+                int bh = Mathf.Min(maxSide, Mathf.Max(1, Mathf.RoundToInt(y1 - y0)));
                 int bx = Mathf.Clamp(Mathf.RoundToInt((x0 + x1 - bw) * 0.5f), 0, Mathf.Max(0, w - bw));
                 int by = Mathf.Clamp(Mathf.RoundToInt((y0 + y1 - bh) * 0.5f), 0, Mathf.Max(0, h - bh));
                 box = new RectInt(bx, by, bw, bh);
-                return bw >= 4 && bh >= 4;
+                return bw >= least && bh >= least;
+            }
+
+            /// <summary>The read of the thing beside her, sent with the pair.</summary>
+            static void ReadReference(CustomPassContext ctx, RectInt box, LightMatch match)
+            {
+                var rt = ctx.cameraColorBuffer.rt;
+                if (rt == null) return;
+                int pair = match.Next;
+                ctx.cmd.RequestAsyncReadback(rt, 0, box.x, box.width, box.y, box.height, 0, 1, TextureFormat.RGBAFloat,
+                    r => match.TookReference(r, pair));
             }
 
             /// <summary>One read of the box, queued in the pass's command buffer (it reads the colour as

@@ -12,6 +12,12 @@ namespace Astra.Unity
     /// world around her; their mean luminance, and the ratio of the two, make one log line. At most one
     /// pair of reads a second, never waited for in a frame, and none sent while one is still out; with the
     /// setting off nothing is read at all.
+    /// <para>
+    /// The world about her mixes near walls with far dark ones and many colours, so the line also names a
+    /// small thing beside her at her depth, seen from the camera (<see cref="Beside"/>), with its own colour
+    /// and its brightness, read before she is drawn: lit as she is, she should be about as bright as
+    /// something of her colour there.
+    /// </para>
     /// </summary>
     public sealed class LightMatch
     {
@@ -22,12 +28,31 @@ namespace Astra.Unity
         /// <summary>The largest side of the box read back, pixels: a near view of her is read about her middle.</summary>
         public const int MaxSide = 256;
 
-        bool pending, off, gotBefore, gotAfter;
+        /// <summary>A thing beside her to compare with: the middle of it in the viewport, its name, how far
+        /// from her it is, and its material's colour (linear); null = none. Set with <see cref="Area"/>.</summary>
+        public Thing? Reference { get; set; }
+
+        /// <summary>The largest side of the patch read of the thing beside her, pixels.</summary>
+        public const int ReferenceSide = 32;
+
+        public struct Thing
+        {
+            /// <summary>The middle third of it in the viewport (<see cref="Middle"/>), this frame.</summary>
+            public Rect Area;
+            /// <summary>Its bounds in the world.</summary>
+            public Bounds Bounds;
+            public string Name;
+            public float FromHer;
+            public Color Colour;
+        }
+
+        bool pending, off, gotBefore, gotAfter, wantRef, gotRef;
         float nextAt, sentAt;
         int sent; // which pair is out: an answer to an older one (dropped) is ignored
-        float[] before = new float[0], after = new float[0];
-        int width, height;
+        float[] before = new float[0], after = new float[0], beside = new float[0];
+        int width, height, besideCount;
         string line, where;
+        Thing thing;
 
         /// <summary>Which way the texture's rows run is not known for every API and pipeline setup: rows
         /// counted from the picture's top first (D3D, Vulkan, Metal), and after a pair in which her pass
@@ -49,9 +74,13 @@ namespace Astra.Unity
         public int Next => sent + 1;
 
         /// <summary>Both reads are on their way, <paramref name="w"/> by <paramref name="h"/> pixels, at the
-        /// pass's <paramref name="point"/> (the line names it).</summary>
-        public void Sent(int w, int h, string point)
+        /// pass's <paramref name="point"/> (the line names it); <paramref name="withRef"/>: the patch of the
+        /// thing beside her too (<see cref="Reference"/>, as it was when sent).</summary>
+        public void Sent(int w, int h, string point, bool withRef = false)
         {
+            wantRef = withRef && Reference.HasValue;
+            if (wantRef) thing = Reference.Value;
+            gotRef = false;
             sent++;
             pending = true;
             sentAt = Time.unscaledTime;
@@ -69,6 +98,23 @@ namespace Astra.Unity
 
         /// <summary>The reads cannot be sent here (the pass said why): no more of them this session.</summary>
         public void Stop() => off = true;
+
+        /// <summary>The patch of the thing beside her is back (Unity calls this on the main thread).</summary>
+        public void TookReference(AsyncGPUReadbackRequest r, int pair)
+        {
+            if (!pending || pair != sent) return;
+            if (r.hasError || !r.done) wantRef = false;
+            else
+            {
+                var data = r.GetData<float>();
+                besideCount = data.Length / 4;
+                if (beside.Length < besideCount) beside = new float[besideCount];
+                for (int i = 0; i < besideCount; i++)
+                    beside[i] = Luminance(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
+                gotRef = true;
+            }
+            Finish();
+        }
 
         /// <summary>One read is back (Unity calls this on the main thread).</summary>
         public void Took(AsyncGPUReadbackRequest r, int pair, bool isBefore)
@@ -88,9 +134,18 @@ namespace Astra.Unity
                 into[i] = Luminance(data[k], data[k + 1], data[k + 2]);
             }
             if (isBefore) gotBefore = true; else gotAfter = true;
-            if (!gotBefore || !gotAfter) return;
+            count = n;
+            Finish();
+        }
+
+        int count;
+
+        /// <summary>Every read of the pair is back: its line.</summary>
+        void Finish()
+        {
+            if (!gotBefore || !gotAfter || (wantRef && !gotRef)) return;
             pending = false;
-            line = Compare(before, after, n);
+            line = Compare(before, after, count);
         }
 
         /// <summary>The newest reading's line, once; null when there is none new.</summary>
@@ -128,7 +183,89 @@ namespace Astra.Unity
             }
             double h = her / herPx, w = worldPx > 0 ? world / worldPx : double.NaN;
             return $"her {h:0.####} over {herPx} px, the world about her {(worldPx > 0 ? $"{w:0.####} over {worldPx} px" : "none (she fills the box)")}" +
-                   (worldPx > 0 && w > 1e-6 ? $", ratio {h / w:0.##}" : "") + $" ({where}, {width}×{height} px, {rows})";
+                   (worldPx > 0 && w > 1e-6 ? $", ratio {h / w:0.##}" : "") + BesideLine(h) + $" ({where}, {width}×{height} px, {rows})";
+        }
+
+        /// <summary>The thing beside her, its colour and brightness, and her brightness over it; empty without one.</summary>
+        string BesideLine(double her)
+        {
+            if (!wantRef || !gotRef || besideCount == 0) return "";
+            double sum = 0;
+            int px = 0;
+            for (int i = 0; i < besideCount; i++)
+            {
+                float y = beside[i];
+                if (!(y >= 0) || float.IsInfinity(y)) continue;
+                sum += y;
+                px++;
+            }
+            if (px == 0) return "";
+            double t = sum / px;
+            var c = thing.Colour;
+            return $"; beside her '{thing.Name}' {thing.FromHer:0.0} m from her (colour {c.r:0.##}/{c.g:0.##}/{c.b:0.##}, luminance {Luminance(c.r, c.g, c.b):0.##}) {t:0.####} over {px} px" +
+                   (t > 1e-6 ? $", her over it {her / t:0.##}" : "");
+        }
+
+        /// <summary>
+        /// A small thing beside her to compare with (<see cref="Reference"/>): within 4 m of her, at her
+        /// depth from the camera (within 1.2 m), between 8 cm and 1.5 m across, seen from the camera (the
+        /// first thing on the line to its middle), not under <paramref name="skip"/> (the player); the one
+        /// nearest her depth. Null when there is none. A tester's measure only: a sphere's colliders each
+        /// second.
+        /// </summary>
+        public static Thing? Beside(Camera cam, Vector3 feet, float height, Transform skip)
+        {
+            var eye = cam.transform.position;
+            var chest = feet + Vector3.up * (height * 0.6f);
+            float herDepth = Vector3.Distance(eye, chest);
+            Thing? best = null;
+            float bestScore = float.MaxValue;
+            foreach (var col in Physics.OverlapSphere(chest, 4f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (col == null || (skip != null && col.transform.IsChildOf(skip))) continue;
+                var r = col.GetComponentInChildren<MeshRenderer>() ?? col.GetComponentInParent<MeshRenderer>();
+                if (r == null || !r.enabled || r.sharedMaterial == null) continue;
+                var b = r.bounds;
+                float across = b.size.magnitude;
+                if (across < 0.08f || across > 1.5f) continue;
+                float depth = Vector3.Distance(eye, b.center);
+                float off = Mathf.Abs(depth - herDepth);
+                if (off > 1.2f) continue;
+                var v = cam.WorldToViewportPoint(b.center);
+                if (v.z <= 0f || v.x < 0f || v.x > 1f || v.y < 0f || v.y > 1f) continue;
+                // Something nearer than it on the line to its middle: hidden.
+                if (Physics.Linecast(eye, b.center, out var hit, ~0, QueryTriggerInteraction.Ignore) && hit.collider != col
+                    && hit.distance < depth - 0.3f) continue;
+                float fromHer = Vector3.Distance(new Vector3(b.center.x, feet.y, b.center.z), feet);
+                float score = off + 0.2f * fromHer;
+                if (score >= bestScore || !(Middle(cam, b) is Rect area)) continue;
+                var m = r.sharedMaterial;
+                var colour = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : m.HasProperty("_Color") ? m.GetColor("_Color") : Color.white;
+                if (QualitySettings.activeColorSpace == ColorSpace.Linear) colour = colour.linear;
+                bestScore = score;
+                best = new Thing { Area = area, Bounds = b, Name = r.name, FromHer = fromHer, Colour = colour };
+            }
+            return best;
+        }
+
+        /// <summary>The middle third of <paramref name="b"/> in <paramref name="cam"/>'s viewport (the patch read
+        /// is the thing, not what is round it); null when any of it is behind the camera or off the screen.</summary>
+        public static Rect? Middle(Camera cam, Bounds b)
+        {
+            var e = b.extents / 3f;
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+            for (int i = 0; i < 8; i++)
+            {
+                var p = b.center + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z);
+                var q = cam.WorldToViewportPoint(p);
+                if (q.z <= 0f) return null;
+                min = Vector2.Min(min, q);
+                max = Vector2.Max(max, q);
+            }
+            min = Vector2.Max(min, Vector2.zero);
+            max = Vector2.Min(max, Vector2.one);
+            if (max.x <= min.x || max.y <= min.y) return null;
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
         static float Luminance(float r, float g, float b) => 0.2126f * r + 0.7152f * g + 0.0722f * b;
