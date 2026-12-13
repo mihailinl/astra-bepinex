@@ -560,7 +560,7 @@ namespace Astra.Bridge
             {
                 var lk = look.Value;
                 if (!Vec3.Finite(lk.Floor) || !Vec3.Finite(lk.Ceiling)) return Reject("light: a non-finite look");
-                double floor = Math.Max(0.05, Math.Min(0.40, lk.Floor)), ceiling = Math.Max(0.8, Math.Min(2.0, lk.Ceiling));
+                double floor = Math.Max(0.01, Math.Min(0.40, lk.Floor)), ceiling = Math.Max(0.8, Math.Min(2.0, lk.Ceiling));
                 w.Open("look").Num("floor", floor).Num("ceiling", ceiling).Close();
             }
             if (fog.HasValue)

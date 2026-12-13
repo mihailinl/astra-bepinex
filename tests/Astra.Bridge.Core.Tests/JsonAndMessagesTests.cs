@@ -161,6 +161,18 @@ public class JsonAndMessagesTests
             json);
     }
 
+    /// <summary>`look`: the floor goes down to 0.01 (a game as dark as Lethal Company's), never under it,
+    /// never over 0.40; the ceiling stays within 0.8..2.0.</summary>
+    [Fact]
+    public void a_look_floor_goes_down_to_a_hundredth_and_no_further()
+    {
+        string Look(double floor, double ceiling) =>
+            Messages.Light(null, new Vec3(0.2, 0.2, 0.2), null, null, null, null, null, new Look { Floor = floor, Ceiling = ceiling });
+        Assert.Contains("\"look\":{\"floor\":0.02,\"ceiling\":1.4}", Look(0.02, 1.4));
+        Assert.Contains("\"look\":{\"floor\":0.01,\"ceiling\":0.8}", Look(0.001, 0.1));
+        Assert.Contains("\"look\":{\"floor\":0.4,\"ceiling\":2}", Look(0.9, 9));
+    }
+
     /// <summary>The two older overloads bind unchanged and still write exactly today's JSON — the new
     /// fields are additive, never a breaking change to a mod built against them.</summary>
     [Fact]

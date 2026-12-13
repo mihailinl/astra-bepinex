@@ -372,8 +372,10 @@ mirrors.
 - `UseSun(Func<Light>)`: the light that is this game's sun (null: no sun now). The default is the
   scene's sun, else its brightest directional light.
 - `UseLook(floor, ceiling = 1.40f)`: the band her light is held in. Lower the floor for a game whose
-  dark is darker than most (Lethal Company uses the engine's lowest, `UseLook(floor: 0.05f)`). The engine
-  bounds the floor to 0.05–0.40 and the ceiling to 0.8–2.0. Set it only after looking at her in the game.
+  dark is darker than most (Lethal Company uses `UseLook(floor: 0.05f)`). The floor is bounded to 0.01–0.40
+  (an older engine holds it at 0.05 itself) and the ceiling to 0.8–2.0. Set it only after looking at her in
+  the game. Below 0.05 your integration answers for its light being honest: where the game lights her and
+  the light the foundation reads says darkness, she goes black.
 - `IgnoreLights(Func<Light, bool>)`: true for a light of the game that must not light her: not a lamp of
   its world, but a light it keeps for the player's own eyes (Lethal Company's night vision inside a
   building). It is then neither one of her lamps nor in the light of her fog. The `[Diagnostics] Light`

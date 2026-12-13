@@ -205,8 +205,10 @@ namespace Astra.Sdk
         /// This game's taste for her light: the band the engine holds it in — how dim she gets where
         /// the game's light says darkness (<paramref name="floor"/>, the engine's default 0.20) and
         /// the brightest she approaches (<paramref name="ceiling"/>, default 1.40), as multiples of
-        /// her albedo (the engine bounds them to 0.05..0.40 and 0.8..2.0). Set it only where a look
-        /// at the game asks: a game whose dark is darker than most wants a lower floor.
+        /// her albedo (bounded to 0.01..0.40 and 0.8..2.0; an engine from before 0.01 holds the floor at
+        /// 0.05 itself). Set it only where a look at the game asks: a game whose dark is darker than
+        /// most wants a lower floor. Below 0.05 the integration answers for its light being honest:
+        /// wherever the game lights her and the light this foundation reads says otherwise, she goes black.
         /// </summary>
         public GameIntegration UseLook(float floor, float ceiling = 1.40f)
         {
