@@ -383,7 +383,10 @@ mirrors.
   `(no shadow)` marks a lamp the game draws no shadow for, which lights her through any wall as it lights
   the game's own characters; `(0.6 of 5)` is the share of her five points (head, chest, hips, shoulders)
   a lamp with a shadow reaches. That reach is eased over 0.3 s, so a lamp does not flicker on her as she
-  steps under its edge.
+  steps under its edge. In HDRP the same setting adds `her against the picture:` once a second: the mean
+  luminance of her pixels, of the game's picture in a small box about her, and their ratio, read back
+  from the camera just before and after her pass (nothing is read with the setting off). Compare her with
+  the walls and items around her by these numbers, not by eye.
 
 ### An item in her hand: `UseBones` and `HoldItem`
 

@@ -167,6 +167,12 @@ namespace Astra.Unity
         /// (−1 before the first): 0 means Astra drew an EMPTY picture — she is out of the view it was
         /// drawn for.</summary>
         public float Coverage { get; private set; } = -1;
+
+#if !IL2CPP
+        /// <summary>A tester's measure of her brightness against the picture about her (HDRP's pass reads it;
+        /// the Diagnostics "Light" setting asks for it).</summary>
+        public LightMatch Match { get; } = new LightMatch();
+#endif
         float nextCoverage;
 
         static float AlphaShare(IntPtr colour, int bytes)

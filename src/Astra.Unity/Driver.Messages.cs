@@ -51,6 +51,11 @@ namespace Astra.Unity
             float every = light.Detail ? 1f : 10f; // the Diagnostics "Light" setting: every second
             Send(light.Message(her.Position, HerHeight * scale, ignore, choose != null && integration != null, sun,
                 cam, frame.Player?.Root, look, wantSummary));
+#if !IL2CPP
+            // Her brightness against the picture about her: HDRP's pass reads it while a tester logs her light.
+            if (compositor != null)
+                compositor.Match.Area = light.Detail && hdrp && her.Placed ? LightMatch.AreaOf(cam, her.Position, HerHeight * scale) : null;
+#endif
             if (wantSummary)
             {
                 nextLightLog = Time.unscaledTime + every;
@@ -59,6 +64,10 @@ namespace Astra.Unity
                     log.LogInfo("her light here: " + light.Summary);
                     loggedLight = light.Summary;
                 }
+#if !IL2CPP
+                var match = compositor?.Match.TakeLine();
+                if (match != null) log.LogInfo("her against the picture: " + match);
+#endif
             }
         }
         /// <summary>Her shadow, off: the caster is taken out of the scene.</summary>

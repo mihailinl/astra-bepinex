@@ -77,8 +77,48 @@ namespace Astra.Unity
             {
                 var c = Compositor;
                 if (c == null || !c.PrepareForPass(ctx.hdCamera.camera, intoTexture: true, block)) return;
+                var match = c.Match;
+                var box = default(RectInt);
+                bool read = match.Due && Box(ctx, match.Area.Value, match.RowsFromTop, out box);
+                if (read) Read(ctx, box, match, isBefore: true);
                 CoreUtils.SetRenderTarget(ctx.cmd, ctx.cameraColorBuffer, ctx.cameraDepthBuffer, ClearFlag.None);
                 ctx.cmd.DrawProcedural(Matrix4x4.identity, c.Material, Compositor.DepthBufferPass, MeshTopology.Triangles, 3, 1, block);
+                if (read)
+                {
+                    Read(ctx, box, match, isBefore: false);
+                    match.Sent(box.width, box.height, injectionPoint.ToString());
+                }
+            }
+
+            /// <summary>The box about her (viewport) in the camera's colour texture, pixels, at most
+            /// <see cref="LightMatch.MaxSide"/> a side about its middle.</summary>
+            static bool Box(CustomPassContext ctx, Rect area, bool rowsFromTop, out RectInt box)
+            {
+                int w = ctx.hdCamera.actualWidth, h = ctx.hdCamera.actualHeight;
+                float x0 = area.xMin * w, x1 = area.xMax * w;
+                float y0 = rowsFromTop ? (1f - area.yMax) * h : area.yMin * h;
+                float y1 = rowsFromTop ? (1f - area.yMin) * h : area.yMax * h;
+                int bw = Mathf.Min(LightMatch.MaxSide, Mathf.Max(1, Mathf.RoundToInt(x1 - x0)));
+                int bh = Mathf.Min(LightMatch.MaxSide, Mathf.Max(1, Mathf.RoundToInt(y1 - y0)));
+                int bx = Mathf.Clamp(Mathf.RoundToInt((x0 + x1 - bw) * 0.5f), 0, Mathf.Max(0, w - bw));
+                int by = Mathf.Clamp(Mathf.RoundToInt((y0 + y1 - bh) * 0.5f), 0, Mathf.Max(0, h - bh));
+                box = new RectInt(bx, by, bw, bh);
+                return bw >= 4 && bh >= 4;
+            }
+
+            /// <summary>One read of the box, queued in the pass's command buffer (it reads the colour as
+            /// it is at this point of the frame); its answer comes back a few frames later.</summary>
+            static void Read(CustomPassContext ctx, RectInt box, LightMatch match, bool isBefore)
+            {
+                var rt = ctx.cameraColorBuffer.rt;
+                if (rt == null)
+                {
+                    match.Stop();
+                    return;
+                }
+                int pair = match.Next;
+                ctx.cmd.RequestAsyncReadback(rt, 0, box.x, box.width, box.y, box.height, 0, 1, TextureFormat.RGBAFloat,
+                    r => match.Took(r, pair, isBefore));
             }
         }
     }

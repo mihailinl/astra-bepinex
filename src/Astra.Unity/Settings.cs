@@ -93,7 +93,7 @@ namespace Astra.Unity
                 FollowLog = c.Bind("Diagnostics", "Follow", false,
                     "Log what the stock follower decides: every 5 s her mode, your distance and pace; each stroll and why none was found. For testers."),
                 LightLog = c.Bind("Diagnostics", "Light", false,
-                    "Log what lights her every second (not every 10 s), with each lamp near her: its name, distance and how much of her it reaches. For testers."),
+                    "Log what lights her every second (not every 10 s), with each lamp near her: its name, distance and how much of her it reaches; in HDRP also how bright she is against the game's picture about her. For testers."),
             };
         }
     }
