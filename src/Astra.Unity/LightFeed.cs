@@ -45,7 +45,8 @@ namespace Astra.Unity
         Light sun;
         float nextSearch, nextSend, nextLampSearch, nextSunScan, nextOpenAt = -1;
         float openShare;
-        string last, ambientSrc = "none";
+        string last, ambientSrc = "none", sunNote;
+        readonly List<string> sunNotes = new List<string>();
         readonly List<Light> sceneLights = new List<Light>();       // point/spot candidates for Lamps
         readonly List<Light> directionalLights = new List<Light>(); // directional candidates for suns
         readonly List<Candidate> candidates = new List<Candidate>();
@@ -93,6 +94,11 @@ namespace Astra.Unity
         /// density, its colour and the colour's kind (0: an albedo the light at her lights; 1: a tint of
         /// the sky; 2: a colour as it is). Null = no adapter; <c>enabled</c> false = no fog on the way.</summary>
         public Func<Vector3, (bool enabled, float density, Color color, int kind, float anisotropy, float probe)> PipelineFog { get; set; }
+
+        /// <summary>How far from the camera the pipeline draws a directional light's shadows (HDRP's Shadows
+        /// override); 0 or none = everywhere. Past it the game's sun lights everything, so it lights her
+        /// whatever stands between.</summary>
+        public Func<float> PipelineShadowDistance { get; set; }
 
         // The HDRP fog as last sent, eased toward the fog read now (BuildFog): a camera stepping into a
         // fog box changed the fog's density and colour four- to fivefold from one message to the next,
@@ -172,6 +178,7 @@ namespace Astra.Unity
                 FindDirectionals();
             }
 
+            sunNotes.Clear();
             if (chosen)
             {
                 // The integration owns the directional lights (its null means "no sun right now"):
@@ -193,6 +200,18 @@ namespace Astra.Unity
                 BuildSuns(chest, height, ignore, camera, playerRoot);
             }
             Sun? s = BuildSun(sun, chest, height, ignore);
+            // For the tester's line: how high the sun stands and what hides it from her chest.
+            sunNote = null;
+            if (Detail && wantSummary && sun != null && s.HasValue)
+            {
+                var toward = -sun.transform.forward;
+                float up = Mathf.Asin(Mathf.Clamp(toward.normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
+                string by = s.Value.Visible < 1f ? Compat.ShadowedBy(chest, toward.normalized, 500f, ignore) : null;
+                float reach = PipelineShadowDistance?.Invoke() ?? 0f;
+                sunNote = $" ('{sun.name}', {up:0}° above the horizon" + (up <= -3f ? ", under it" : by != null ? $", hidden by {by}" : "") +
+                          (sun.shadows == LightShadows.None ? ", casts no shadow" : "") +
+                          (reach > 0f && viewFrom.HasValue ? $", her {Vector3.Distance(viewFrom.Value, chest):0} m from the camera, its shadows to {reach:0.#} m" : "") + ")";
+            }
 
             Ambient(chest);
             // A sky estimate from the sun's own openness, where the pipeline gave nothing of its own:
@@ -215,8 +234,8 @@ namespace Astra.Unity
             {
                 int held = 0;
                 foreach (var l in lamps) if (l.Held) held++;
-                Summary = $"sun {(s.HasValue ? $"{s.Value.Intensity:0.##} × visible {s.Value.Visible:0.##}" : "none")}" +
-                          (suns.Count > 0 ? $", +{suns.Count} sun{(suns.Count == 1 ? "" : "s")}" : "") +
+                Summary = $"sun {(s.HasValue ? $"{s.Value.Intensity:0.##} × visible {s.Value.Visible:0.##}{sunNote}" : "none")}" +
+                          (suns.Count > 0 ? $", +{suns.Count} sun{(suns.Count == 1 ? "" : "s")}" + (Detail && sunNotes.Count > 0 ? $" ({string.Join("; ", sunNotes)})" : "") : "") +
                           $", ambient {(r + g + b) / 3:0.####} ({ambientSrc}" +
                           (ambientSrc != "local" ? $", open {openShare:0.##}" : "") + ")" +
                           $", {lamps.Count} lamp(s) of {candidates.Count}" +
@@ -393,13 +412,25 @@ namespace Astra.Unity
             var c = Rgb(l) * Compat.LightDimmer(l);
             float peak = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
             if (peak <= 1e-4f) return null;
+            // A light that casts no shadow (a fill light from one side, as games light a world with no
+            // ambient), or her past the distance the pipeline draws the sun's shadows to: nothing hides
+            // it, not even the ground under a sun below the horizon; the game lights its world so.
+            float raw = l.shadows == LightShadows.None || BeyondSunShadows(chest) ? 1f : SunVisible(chest, height, toward, ignore);
             return new Sun
             {
                 Dir = Wire.Of(toward.normalized),
                 Color = new Vec3(c.r / peak, c.g / peak, c.b / peak),
                 Intensity = Quantise(peak * DirectScale),
-                Visible = Quantise(Eased(l, SunVisible(chest, height, toward, ignore))),
+                Visible = Quantise(Eased(l, raw)),
             };
+        }
+
+        /// <summary>She stands farther from the camera than the pipeline draws the sun's shadows.</summary>
+        bool BeyondSunShadows(Vector3 chest)
+        {
+            if (!Physical || PipelineShadowDistance == null || !viewFrom.HasValue) return false;
+            float d = PipelineShadowDistance();
+            return d > 0f && Vector3.Distance(viewFrom.Value, chest) > d;
         }
 
         /// <summary>Eases a light's raw <see cref="SunVisible"/> toward what was just measured, at most
@@ -468,7 +499,15 @@ namespace Astra.Unity
             for (int i = 0; i < sunCandidates.Count && suns.Count < MaxSuns; i++)
             {
                 var built = BuildSun(sunCandidates[i].Light, chest, height, ignore);
-                if (built.HasValue) suns.Add(built.Value);
+                if (!built.HasValue) continue;
+                suns.Add(built.Value);
+                if (Detail)
+                {
+                    var l = sunCandidates[i].Light;
+                    float up = Mathf.Asin(Mathf.Clamp(-l.transform.forward.normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
+                    sunNotes.Add($"'{l.name}' {built.Value.Intensity:0.##} × visible {built.Value.Visible:0.##}, {up:0}°" +
+                                 (l.shadows == LightShadows.None ? ", no shadow" : ""));
+                }
             }
         }
 

@@ -250,7 +250,7 @@ namespace Astra.Unity
     {
         static Func<Camera, Compositor, bool> attach;
         static Func<string> failed;
-        static Func<Camera, float> exposure;
+        static Func<Camera, float> exposure, shadowDistance;
         static bool ambient;
         static Func<Camera, Vector3, (bool enabled, float density, Color color, int kind, float anisotropy, float probe)> fog;
         static Camera attachedTo;
@@ -306,6 +306,8 @@ namespace Astra.Unity
             catch (Exception) { ambient = false; }
             try { fog = Adapters.Method<Func<Camera, Vector3, (bool, float, Color, int, float, float)>>("Astra.Hdrp", "Astra.Unity.HdrpLight", "ReadFogAlong"); }
             catch (Exception) { fog = null; } // no HDRP fog
+            try { shadowDistance = Adapters.Method<Func<Camera, float>>("Astra.Hdrp", "Astra.Unity.HdrpLight", "ShadowDistance"); }
+            catch (Exception) { shadowDistance = null; } // the sun's shadows taken as reaching everywhere
 #endif
         }
 
@@ -341,6 +343,23 @@ namespace Astra.Unity
             {
                 ambient = false;
                 return null;
+            }
+        }
+
+        /// <summary>How far from <paramref name="cam"/> HDRP draws the sun's shadows; 0 when unknown (no
+        /// adapter, or it cannot read it).</summary>
+        public static float ShadowDistance(Camera cam)
+        {
+            if (shadowDistance == null) return 0f;
+            try
+            {
+                float d = shadowDistance(cam);
+                return d > 0 && !float.IsInfinity(d) && !float.IsNaN(d) ? d : 0f;
+            }
+            catch (Exception)
+            {
+                shadowDistance = null;
+                return 0f;
             }
         }
 

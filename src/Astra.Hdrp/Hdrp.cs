@@ -245,6 +245,17 @@ namespace Astra.Unity
         /// the shared VolumeManager.instance.stack, which held stale values. Called by reflection, once
         /// a light message.
         /// </summary>
+        /// <summary>How far from <paramref name="cam"/> HDRP draws a directional light's shadows (its
+        /// Shadows override, <c>HDShadowSettings.maxShadowDistance</c>, from the camera's own volume stack);
+        /// past it the sun lights everything. 0 when there is no reading. Called by reflection, once a
+        /// light message.</summary>
+        static float ShadowDistance(Camera cam)
+        {
+            if (cam == null) return 0f;
+            var shadows = HDCamera.GetOrCreate(cam).volumeStack?.GetComponent<HDShadowSettings>();
+            return shadows != null ? shadows.maxShadowDistance.value : 0f;
+        }
+
         static (bool enabled, float density, Color color, int kind, float anisotropy, float probe) ReadFogAlong(Camera cam, Vector3 to)
         {
             var none = (false, 0f, Color.black, 0, 0f, 1f);

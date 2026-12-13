@@ -58,6 +58,24 @@ namespace Astra.Unity
             return false;
         }
 
+        /// <summary>For a log: the nearest shadow caster along the ray (as <see cref="Shadowed"/> finds them),
+        /// its name and distance; null when nothing casts one there.</summary>
+        public static string ShadowedBy(Vector3 origin, Vector3 dir, float distance, HashSet<int> ignore)
+        {
+            int n = Physics.RaycastNonAlloc(origin, dir, PhysicsQuery.Hits, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            Collider best = null;
+            float at = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                var h = PhysicsQuery.Hits[i];
+                var c = h.collider;
+                if (c == null || h.distance <= 0 || h.distance >= at || ignore.Contains(c.GetInstanceID()) || !CastsShadow(c)) continue;
+                best = c;
+                at = h.distance;
+            }
+            return best == null ? null : $"'{best.name}' at {at:0} m";
+        }
+
         /// <summary>Forgets every shadow-caster verdict, positive and negative: a new session may
         /// find different casters where the same collider ids sat before.</summary>
         public static void ClearShadowCache()
