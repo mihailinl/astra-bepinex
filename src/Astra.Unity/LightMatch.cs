@@ -35,6 +35,17 @@ namespace Astra.Unity
         /// <summary>The largest side of the patch read of the thing beside her, pixels.</summary>
         public const int ReferenceSide = 32;
 
+        /// <summary>She runs past the frame's edge (<see cref="AreaOf"/>); set with <see cref="Area"/>.</summary>
+        public bool Cut { get; set; }
+
+        /// <summary>
+        /// Fewer of her pixels than this, in a picture 1440 rows high (scaled by the square of the rows), and
+        /// the reading is marked partial. On Lethal Company at 2560×1440, every reading under it was a piece of
+        /// her (her hair or a sleeve at the frame's edge) or a few pixels, and 1.6 to 6 times off the reading
+        /// of all of her at the same spot; the smallest whole view was 1474 px.
+        /// </summary>
+        public const int WholePx = 1500;
+
         public struct Thing
         {
             /// <summary>The middle third of it in the viewport (<see cref="Middle"/>), this frame.</summary>
@@ -46,11 +57,11 @@ namespace Astra.Unity
             public Color Colour;
         }
 
-        bool pending, off, gotBefore, gotAfter, wantRef, gotRef;
+        bool pending, off, gotBefore, gotAfter, wantRef, gotRef, cutAtSend;
         float nextAt, sentAt;
         int sent; // which pair is out: an answer to an older one (dropped) is ignored
         float[] before = new float[0], after = new float[0], beside = new float[0];
-        int width, height, besideCount;
+        int width, height, besideCount, frameRows = 1440;
         string line, where;
         Thing thing;
 
@@ -75,11 +86,14 @@ namespace Astra.Unity
 
         /// <summary>Both reads are on their way, <paramref name="w"/> by <paramref name="h"/> pixels, at the
         /// pass's <paramref name="point"/> (the line names it); <paramref name="withRef"/>: the patch of the
-        /// thing beside her too (<see cref="Reference"/>, as it was when sent).</summary>
-        public void Sent(int w, int h, string point, bool withRef = false)
+        /// thing beside her too (<see cref="Reference"/>, as it was when sent); <paramref name="rows"/>: the
+        /// picture's height, pixels (<see cref="WholePx"/> scales with it).</summary>
+        public void Sent(int w, int h, string point, bool withRef = false, int rows = 1440)
         {
             wantRef = withRef && Reference.HasValue;
             if (wantRef) thing = Reference.Value;
+            cutAtSend = Cut;
+            frameRows = Mathf.Max(1, rows);
             gotRef = false;
             sent++;
             pending = true;
@@ -183,7 +197,22 @@ namespace Astra.Unity
             }
             double h = her / herPx, w = worldPx > 0 ? world / worldPx : double.NaN;
             return $"her {h:0.####} over {herPx} px, the world about her {(worldPx > 0 ? $"{w:0.####} over {worldPx} px" : "none (she fills the box)")}" +
-                   (worldPx > 0 && w > 1e-6 ? $", ratio {h / w:0.##}" : "") + BesideLine(h) + $" ({where}, {width}×{height} px, {rows})";
+                   (worldPx > 0 && w > 1e-6 ? $", ratio {h / w:0.##}" : "") + BesideLine(h) + Partial(herPx) + $" ({where}, {width}×{height} px, {rows})";
+        }
+
+        /// <summary>
+        /// "; partial: …" when the reading is of a piece of her, not of her light: she runs past the frame's
+        /// edge, or too few of her pixels were read (<see cref="WholePx"/>). The ratio then measures that piece's
+        /// own colour (her light hair alone on a dark wall reads 3 to 6), so such a line is kept for the log but
+        /// is no evidence of how she is lit.
+        /// </summary>
+        string Partial(int herPx)
+        {
+            float rowsShare = frameRows / 1440f;
+            int least = Mathf.RoundToInt(WholePx * rowsShare * rowsShare);
+            bool few = herPx < least;
+            if (!cutAtSend && !few) return "";
+            return "; partial: " + (cutAtSend ? "at the frame's edge" : "") + (cutAtSend && few ? ", " : "") + (few ? $"{herPx} px" : "");
         }
 
         /// <summary>The thing beside her, its colour and brightness, and her brightness over it; empty without one.</summary>
@@ -271,18 +300,26 @@ namespace Astra.Unity
         static float Luminance(float r, float g, float b) => 0.2126f * r + 0.7152f * g + 0.0722f * b;
 
         /// <summary>The box about her in <paramref name="cam"/>'s viewport — her height and a quarter of it each
-        /// side, half again round it — or null when any of it is behind the camera.</summary>
-        public static Rect? AreaOf(Camera cam, Vector3 feet, float height)
+        /// side, half again round it — or null when any of it is behind the camera. <paramref name="cut"/>: her
+        /// own outline (her height, a sixth of it each side of her middle) runs past the frame's edge.</summary>
+        public static Rect? AreaOf(Camera cam, Vector3 feet, float height, out bool cut)
         {
             var up = Vector3.up * height;
             var side = cam.transform.right * (height * 0.25f);
             Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+            cut = false;
             foreach (var p in new[] { feet - side, feet + side, feet + up - side, feet + up + side })
             {
                 var v = cam.WorldToViewportPoint(p);
                 if (v.z <= 0f) return null;
                 min = Vector2.Min(min, v);
                 max = Vector2.Max(max, v);
+            }
+            var body = cam.transform.right * (height / 6f);
+            foreach (var p in new[] { feet - body, feet + body, feet + up - body, feet + up + body })
+            {
+                var o = cam.WorldToViewportPoint(p);
+                if (o.x < 0f || o.x > 1f || o.y < 0f || o.y > 1f) cut = true;
             }
             var size = max - min;
             min -= size * 0.5f;

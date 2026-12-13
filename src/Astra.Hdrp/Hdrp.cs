@@ -90,7 +90,7 @@ namespace Astra.Unity
                 if (read)
                 {
                     Read(ctx, box, match, isBefore: false);
-                    match.Sent(box.width, box.height, injectionPoint.ToString(), withRef);
+                    match.Sent(box.width, box.height, injectionPoint.ToString(), withRef, ctx.hdCamera.actualHeight);
                 }
             }
 

@@ -57,7 +57,9 @@ namespace Astra.Unity
             if (compositor != null)
             {
                 bool measure = light.Detail && hdrp && her.Placed;
-                compositor.Match.Area = measure ? LightMatch.AreaOf(cam, her.Position, HerHeight * scale) : null;
+                bool cut = false;
+                compositor.Match.Area = measure ? LightMatch.AreaOf(cam, her.Position, HerHeight * scale, out cut) : null;
+                compositor.Match.Cut = cut;
                 // The thing beside her: looked for once a second, with the summary; where it is on the
                 // screen, every frame (the camera turns).
                 var thing = !measure ? null : wantSummary ? LightMatch.Beside(cam, her.Position, HerHeight * scale, frame.Player?.Root?.transform) : compositor.Match.Reference;

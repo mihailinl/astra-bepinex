@@ -388,8 +388,11 @@ mirrors.
   from the camera just before and after her pass (nothing is read with the setting off). The box mixes
   near walls with far dark ones, so the line also names a small thing beside her at her depth that the
   camera sees (`beside her 'name'`), its material's colour and its own brightness, and `her over it`: lit
-  as she is, she should be about as bright as something of her colour there. Compare her with the walls
-  and items around her by these numbers, not by eye.
+  as she is, she should be about as bright as something of her colour there. A reading of a piece of her
+  (she runs past the frame's edge, or fewer than 1500 of her pixels in a picture 1440 rows high) ends
+  `; partial: …`: it measures that piece's own colour (light hair alone on a dark wall reads 3 to 6), not
+  how she is lit, so leave it out. Compare her with the walls and items around her by these numbers, not
+  by eye.
 
 ### An item in her hand: `UseBones` and `HoldItem`
 
