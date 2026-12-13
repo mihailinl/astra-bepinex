@@ -410,9 +410,6 @@ namespace Astra.Unity
             }
         }
 
-        /// <summary>HDRP's Cornette-Shanks phase function for anisotropy <paramref name="g"/> at
-        /// <paramref name="cos"/> (the way to the light · the camera's ray): what share of the light an
-        /// isotropic-to-forward fog scatters toward the camera, per steradian; 1/(4π) averaged over every way.</summary>
         /// <summary>How much of the camera's way to her a sun lights: the share of four points along it
         /// (eighths 1, 3, 5, 7) with no shadow caster toward it — all of it for a light with no shadow, and
         /// past the distance the pipeline draws its shadows to. With no camera, the open sky above her.</summary>
@@ -433,6 +430,9 @@ namespace Astra.Unity
             return lit / 4f;
         }
 
+        /// <summary>HDRP's Cornette-Shanks phase function for anisotropy <paramref name="g"/> at
+        /// <paramref name="cos"/> (the way to the light · the camera's ray): what share of the light an
+        /// isotropic-to-forward fog scatters toward the camera, per steradian; 1/(4π) averaged over every way.</summary>
         static double Phase(float g, float cos)
         {
             double gg = g * g;
