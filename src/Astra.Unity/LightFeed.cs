@@ -776,6 +776,10 @@ namespace Astra.Unity
         /// own light.</summary>
         static bool Held(Light l, Camera camera, GameObject playerRoot)
         {
+            // Only a SPOT follows where the player looks (a flashlight). A point light on the player — a
+            // night vision, a glow round them — lights all round, her too (live check 2026-12-14: Lethal
+            // Company's night vision showed the walls by the player while she stayed black).
+            if (l.type != LightType.Spot) return false;
             var t = l.transform;
             if (camera != null && t.IsChildOf(camera.transform)) return true;
             return playerRoot != null && t.IsChildOf(playerRoot.transform);
