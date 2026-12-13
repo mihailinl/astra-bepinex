@@ -40,6 +40,7 @@ namespace Astra.Unity
             Hdrp = Srp && pipeline != null && pipeline.EndsWith(".HDRenderPipelineAsset", StringComparison.Ordinal);
             Adapters.Warn = m => log.LogWarning(m);
             UrpHook.BeforePost = settings.BeforePostProcessing.Value;
+            HdrpHook.Injection = settings.HdrpInjection.Value;
             UrpHook.TryLoad();
             HdrpHook.TryLoad();
             // Without its adapter, HDRP's depth (a mip-pyramid atlas array) cannot be read: she is drawn

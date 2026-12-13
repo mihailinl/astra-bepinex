@@ -33,6 +33,11 @@ namespace Astra.Unity
         public ConfigEntry<int> MaxPictureHeight;
         public ConfigEntry<bool> BeforePostProcessing;
         public ConfigEntry<string> BeforeTransparents;
+        public ConfigEntry<string> HdrpInjection;
+        /// <summary>The file these settings live in (read again while the game runs: <see cref="Reread"/>).</summary>
+        public ConfigFile File;
+        System.DateTime written;
+        float nextLook;
         public ConfigEntry<bool> SendLight;
         public ConfigEntry<bool> Shadows;
 
@@ -49,9 +54,26 @@ namespace Astra.Unity
         public static string Pick(ConfigEntry<string> entry, string integration) =>
             entry.Value != (string)entry.DefaultValue || integration == null ? entry.Value : integration;
 
+        /// <summary>Read the file again when it changed on disk (a tester editing it while the game runs),
+        /// at most every 2 s; true when it was read.</summary>
+        public bool Reread()
+        {
+            if (File == null || UnityEngine.Time.unscaledTime < nextLook) return false;
+            nextLook = UnityEngine.Time.unscaledTime + 2f;
+            System.DateTime now;
+            try { now = System.IO.File.GetLastWriteTimeUtc(File.ConfigFilePath); }
+            catch (System.Exception) { return false; }
+            if (now == written) return false;
+            bool first = written == default;
+            written = now;
+            if (first) return false;
+            try { File.Reload(); return true; }
+            catch (System.Exception) { return false; }
+        }
+
         public static Settings Bind(ConfigFile c)
         {
-            return new Settings
+            var bound = new Settings
             {
                 Enabled = c.Bind("General", "Enabled", true, "Astra in this game. Off lets her go: Astra on the desktop takes her back."),
                 Toggle = c.Bind("General", "Toggle", "F8", "A key (Unity KeyCode name) that hides and shows her; the game keeps her while she is hidden. Empty = none."),
@@ -85,6 +107,8 @@ namespace Astra.Unity
                     "URP 2022-2023 and Built-in games: draw her inside the camera, before the game's post-processing, tested against its depth buffer, so walls drawn with any shader hide her and the game's look is on her too. Off = over the finished frame, tested against the depth texture."),
                 BeforeTransparents = c.Bind("Picture", "BeforeTransparents", "auto",
                     "With BeforePostProcessing: where among the game's transparent objects she is drawn. before = before them, writing her depth, so particles, glass and water in front of her cover her; after = after them, over every one (Astra 0.6.1). auto = before, except in a Built-in game that runs its own effects there (a command buffer at BeforeForwardAlpha): after."),
+                HdrpInjection = c.Bind("Picture", "HdrpInjection", "after",
+                    "HDRP games, a PROTOTYPE: where in the camera's render she is drawn. after = after its post-processing (as before); blurs = after its TAA, motion blur and depth of field, before its bloom and tonemapping (where the HDRP has that point; else before); before = before all its post-processing. Read again while the game runs when this file changes."),
                 SendLight = c.Bind("Picture", "SendLight", true, "Light her with this game's sun and sky."),
                 Shadows = c.Bind("Picture", "Shadows", true,
                     "Let this game's own lights cast her shadow (a copy of her body that only casts shadows, never drawn)."),
@@ -95,6 +119,9 @@ namespace Astra.Unity
                 LightLog = c.Bind("Diagnostics", "Light", false,
                     "Log what lights her every second (not every 10 s), with each lamp near her: its name, distance and how much of her it reaches. For testers."),
             };
+            bound.File = c;
+            bound.written = default;
+            return bound;
         }
     }
 }

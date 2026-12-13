@@ -248,7 +248,15 @@ namespace Astra.Unity
     /// </summary>
     static class HdrpHook
     {
-        static Func<Camera, Compositor, bool> attach;
+        static Func<Camera, Compositor, string, string> attach;
+        static string attachedAt;
+
+        /// <summary>The player's <c>[Picture] HdrpInjection</c> (after | blurs | before), a prototype:
+        /// where in HDRP's render her pass goes. A change re-attaches the pass.</summary>
+        public static string Injection { get; set; } = "after";
+
+        /// <summary>Where her pass went last (the HDRP injection point's name), for the log.</summary>
+        public static string Where { get; private set; }
         static Func<string> failed;
         static Func<Camera, float> exposure;
         static bool ambient;
@@ -289,7 +297,7 @@ namespace Astra.Unity
             try
             {
                 failed = Adapters.Method<Func<string>>("Astra.Hdrp", "Astra.Unity.Hdrp", "Failed");
-                attach = Adapters.Method<Func<Camera, Compositor, bool>>("Astra.Hdrp", "Astra.Unity.Hdrp", "Attach");
+                attach = Adapters.Method<Func<Camera, Compositor, string, string>>("Astra.Hdrp", "Astra.Unity.Hdrp", "Attach");
                 Missing = null;
             }
             catch (Exception e)
@@ -376,9 +384,12 @@ namespace Astra.Unity
                 why = failed();
                 if (why == null)
                 {
-                    if (main == attachedTo) return true;
-                    attach(main, compositor);
+                    if (main == attachedTo && Injection == attachedAt) return true;
+                    string where = attach(main, compositor, Injection);
+                    if (where != Where) Adapters.Warn?.Invoke($"HDRP: her pass is drawn at {where} ([Picture] HdrpInjection = {Injection})");
+                    Where = where;
                     attachedTo = main;
+                    attachedAt = Injection;
                     return true;
                 }
                 why = $"her pass failed inside the camera's HDRP render and switched itself off ({why})";

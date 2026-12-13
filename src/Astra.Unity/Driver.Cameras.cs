@@ -135,6 +135,7 @@ namespace Astra.Unity
             // HDRP: her custom pass rides on this camera (attached once per main camera).
             // Why she is not (the adapter left out at load, or stood down since) is said where it is
             // decided, once: the start's line (Hooks.Compositing) and the hooks' StandDown.
+            if (hdrp && settings.Reread()) HdrpHook.Injection = settings.HdrpInjection.Value; // a prototype's switch, while the game runs
             inGraph = srp && (hdrp ? HdrpHook.Ensure(cam, compositor) : UrpHook.Enqueue(cam, compositor));
         }
         void OnEndCamera(Camera cam)

@@ -38,23 +38,42 @@ namespace Astra.Unity
         static string Failed() => running.Why;
 
         /// <summary>Put her pass on <paramref name="main"/>'s render (once; again when the main camera
-        /// changes). Called by reflection.</summary>
-        static bool Attach(Camera main, Compositor compositor)
+        /// or <paramref name="where"/> changes), and say where it went. <paramref name="where"/>, a
+        /// PROTOTYPE (<c>[Picture] HdrpInjection</c>): "after" = after post-processing (as before);
+        /// "blurs" = after TAA, motion blur and depth of field, before bloom and tonemapping
+        /// (<c>AfterPostProcessBlurs</c>, by name: an HDRP without it gets "before"); "before" = before
+        /// all post-processing. Before post-processing her linear picture (1 = white) goes into HDRP's
+        /// pre-exposed buffer as it is — the light she is sent is already on that scale — so the game's
+        /// exposure, tonemapping and grading are on her too. Called by reflection.</summary>
+        static string Attach(Camera main, Compositor compositor, string where)
         {
+            var point = CustomPassInjectionPoint.AfterPostProcess;
+            if (where == "before") point = CustomPassInjectionPoint.BeforePostProcess;
+            else if (where == "blurs")
+                point = Enum.IsDefined(typeof(CustomPassInjectionPoint), "AfterPostProcessBlurs")
+                    ? (CustomPassInjectionPoint)Enum.Parse(typeof(CustomPassInjectionPoint), "AfterPostProcessBlurs")
+                    : CustomPassInjectionPoint.BeforePostProcess;
             if (volume == null)
             {
                 var host = new GameObject("Astra (HDRP pass)") { hideFlags = HideFlags.HideAndDontSave };
                 UnityEngine.Object.DontDestroyOnLoad(host);
                 volume = host.AddComponent<CustomPassVolume>();
                 volume.isGlobal = true;
-                volume.injectionPoint = CustomPassInjectionPoint.AfterPostProcess;
+                volume.injectionPoint = point;
                 volume.priority = 1000;
                 pass = new AstraPass { name = "Astra" };
                 volume.customPasses.Add(pass);
             }
+            else if (volume.injectionPoint != point)
+            {
+                // A volume registers by its point when enabled: off, moved, on again.
+                volume.enabled = false;
+                volume.injectionPoint = point;
+                volume.enabled = true;
+            }
             pass.Compositor = compositor;
             volume.targetCamera = main; // only the camera she is composited for
-            return true;
+            return point.ToString();
         }
 
         sealed class AstraPass : CustomPass
