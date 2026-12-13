@@ -130,11 +130,30 @@ namespace Astra.Bridge
             return true;
         }
 
+        /// <summary>How far its last corner is from (<paramref name="x"/>, <paramref name="z"/>), horizontally
+        /// (infinity with no corner).</summary>
+        internal float EndOff(float x, float z) => xs.Count == 0 ? float.PositiveInfinity : Flat(x, z, xs.Count - 1);
+
         float Flat(float hx, float hz, int i)
         {
             float x = xs[i] - hx, z = zs[i] - hz;
             return (float)Math.Sqrt(x * x + z * z);
         }
+    }
+
+    /// <summary>What the way to a stroll's spot says of it (<see cref="PathLaw.JudgeStroll"/>).</summary>
+    internal enum StrollWay
+    {
+        /// <summary>She walks there.</summary>
+        Go,
+        /// <summary>The hint found no way there.</summary>
+        NoWay,
+        /// <summary>The way ends short of the spot (the hint's walkable spot nearest it is too far off).</summary>
+        ShortOfIt,
+        /// <summary>A jump or a ledge on the way.</summary>
+        Jump,
+        /// <summary>A long way round for a stroll.</summary>
+        TooFarRound,
     }
 
     internal static class PathLaw
@@ -187,6 +206,28 @@ namespace Astra.Bridge
         /// to its spot (<paramref name="straight"/>), and a metre: not worth walking; the stroll ends (it
         /// never sends her to you in her puff: ea's review of #20).</summary>
         internal static bool StrollTooFarRound(float round, float straight) => round > LongerThan * straight + 1f;
+
+        /// <summary>A stroll's way may end this far from its spot, metres: the mesh keeps off walls by its
+        /// creatures' radius, and she walks the last bit straight.</summary>
+        internal const float StrollEndWithin = 1f;
+
+        /// <summary>
+        /// Whether she strolls to a spot (<paramref name="sx"/>, <paramref name="sz"/>) in a game with a path
+        /// hint, by the way it found from her (<paramref name="way"/>, empty for none; advanced here from her
+        /// place): only a spot with a whole way she walks. Picked by sight alone, a spot often had none (R.E.P.O.,
+        /// live check 2026-12-13: 62 strolls given up short, 13 times "no way, straight at it" on setting off,
+        /// and she pressed into what was between).
+        /// </summary>
+        internal static StrollWay JudgeStroll(PathCursor way, float hx, float hy, float hz, float sx, float sz)
+        {
+            if (way.Count == 0) return StrollWay.NoWay;
+            if (way.EndOff(sx, sz) > StrollEndWithin) return StrollWay.ShortOfIt;
+            way.Advance(hx, hz);
+            if (!way.Passable(hx, hy, hz)) return StrollWay.Jump;
+            float straight = (float)Math.Sqrt((sx - hx) * (sx - hx) + (sz - hz) * (sz - hz));
+            if (!way.Straight && StrollTooFarRound(way.Remaining(hx, hz), straight)) return StrollWay.TooFarRound;
+            return StrollWay.Go;
+        }
 
         /// <summary>Whether to ask for the path again.</summary>
         internal static bool Ask(float sinceAsked, float goalMoved, bool corners) =>

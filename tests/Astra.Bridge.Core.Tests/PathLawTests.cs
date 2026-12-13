@@ -179,6 +179,23 @@ public class PathLawTests
     }
 
     [Fact]
+    public void A_stroll_goes_only_where_a_whole_way_she_walks_leads()
+    {
+        // No way at all.
+        Assert.Equal(StrollWay.NoWay, PathLaw.JudgeStroll(new PathCursor(), 0, 0, 0, 3, 0));
+        // Straight there; and ending by a wall a little short of the spot, the last bit hers.
+        Assert.Equal(StrollWay.Go, PathLaw.JudgeStroll(Path(0, 0, 0, 3, 0, 0), 0, 0, 0, 3, 0));
+        Assert.Equal(StrollWay.Go, PathLaw.JudgeStroll(Path(0, 0, 0, 2.6f, 0, 0), 0, 0, 0, 3, 0));
+        // The mesh's walkable spot nearest it is two metres off (behind a counter): not that spot.
+        Assert.Equal(StrollWay.ShortOfIt, PathLaw.JudgeStroll(Path(0, 0, 0, 3, 0, 2), 0, 0, 0, 3, 0));
+        // Down a ledge to it.
+        Assert.Equal(StrollWay.Jump, PathLaw.JudgeStroll(Path(0, 0, 0, 0.5f, -1.5f, 0, 3, -1.5f, 0), 0, 0, 0, 3, 0));
+        // Round a chair: a little longer, she goes; round a wall, three times as far: not for a stroll.
+        Assert.Equal(StrollWay.Go, PathLaw.JudgeStroll(Path(0, 0, 0, 1.5f, 0, 1, 3, 0, 0), 0, 0, 0, 3, 0));
+        Assert.Equal(StrollWay.TooFarRound, PathLaw.JudgeStroll(Path(0, 0, 0, 0, 0, 4, 3, 0, 4, 3, 0, 0), 0, 0, 0, 3, 0));
+    }
+
+    [Fact]
     public void The_path_is_asked_again_when_old_moved_or_used_up_never_every_frame()
     {
         Assert.False(PathLaw.Ask(0.1f, 0.2f, corners: true));

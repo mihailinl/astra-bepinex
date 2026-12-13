@@ -95,6 +95,31 @@ namespace Astra.Unity
             return true;
         }
 
+        readonly PathCursor strollCursor = new PathCursor();
+
+        /// <summary>
+        /// A stroll's spot judged by the way to it (<see cref="PathLaw.JudgeStroll"/>), its corners from her
+        /// into <paramref name="legs"/> (with no hint: her and the spot, the straight line). Without a hint
+        /// every spot is <see cref="StrollWay.Go"/>, as before. Changes nothing of the way she walks now.
+        /// </summary>
+        internal StrollWay Stroll(FrameContext f, Vector3 her, Vector3 spot, System.Collections.Generic.List<Vector3> legs)
+        {
+            legs.Clear();
+            if (f.Paths == null)
+            {
+                legs.Add(her);
+                legs.Add(spot);
+                return StrollWay.Go;
+            }
+            strollCursor.Clear();
+            if (TryHint(f.Paths, her, spot, legs))
+                foreach (var c in legs) strollCursor.Add(c.x, c.y, c.z);
+            var way = PathLaw.JudgeStroll(strollCursor, her.x, her.y, her.z, spot.x, spot.z);
+            // The last leg, from where the way ends to the spot, is hers too.
+            if (way == StrollWay.Go && Flat(spot - legs[legs.Count - 1]) > 0.05f) legs.Add(spot);
+            return way;
+        }
+
         void Refresh(FrameContext f, Vector3 her, Vector3 goal, Action<string> note)
         {
             bool had = Bent, hadAny = have;

@@ -417,7 +417,7 @@ namespace Astra.Unity
             if (look == Vector3.zero) look = Vector3.forward;
             float near = Mathf.Max(s.KeepDistance * 1.2f, 1f);
             if (s.RoamRadius <= near) return false;
-            int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0;
+            int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0, noWay = 0, moving = 0, asks = 0;
             for (int i = 0; i < 12; i++)
             {
                 float angle = rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
@@ -453,6 +453,23 @@ namespace Astra.Unity
                     drop++;
                     continue;
                 }
+                // With a path hint, only a spot with a whole way she walks (PathLaw.JudgeStroll): picked by sight
+                // alone, a spot often had none and the stroll ended short against what was between (R.E.P.O.,
+                // live check 2026-12-13). A few ways asked a pick at most: a mesh query is not free.
+                if (f.Paths != null && ++asks > StrollAsks) break;
+                if (paths.Stroll(f, her, ground.point, strollLegs) != StrollWay.Go)
+                {
+                    noWay++;
+                    continue;
+                }
+                // A body the physics moves on the way (a cart, a crate): a game's path map leaves it out, and the
+                // stroll ended against it (R.E.P.O., live check 2026-12-14: a cart's wheels and its body).
+                if (MovingOnTheWay(f, strollLegs, out var body))
+                {
+                    moving++;
+                    if (Verbose && moving == 1) Note?.Invoke($"roam: a spot {across:0.0} away has '{body.collider.name}' (layer {LayerMask.LayerToName(body.collider.gameObject.layer)}) on the way, a body that moves");
+                    continue;
+                }
                 roamTo = ground.point;
                 roamSpeed = Range(1.1f, 1.9f);
                 roamLeft = 10f;
@@ -462,7 +479,28 @@ namespace Astra.Unity
             if (Verbose && (failNoteIn -= 1) <= 0)
             {
                 failNoteIn = 3;
-                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way)");
+                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way, {noWay} no way, {moving} a moving body on the way{(asks > StrollAsks ? $", {StrollAsks} ways asked" : "")})");
+            }
+            return false;
+        }
+
+        /// <summary>How many ways to stroll spots are asked a pick at most (with a path hint).</summary>
+        const int StrollAsks = 4;
+        readonly System.Collections.Generic.List<Vector3> strollLegs = new System.Collections.Generic.List<Vector3>();
+
+        /// <summary>The nearest body the physics moves her capsule meets walking <paramref name="legs"/> (corners,
+        /// from her): walls and floors are the path's and the checks' before; such a body is in no path map.</summary>
+        static bool MovingOnTheWay(FrameContext f, System.Collections.Generic.List<Vector3> legs, out RaycastHit hit)
+        {
+            hit = default;
+            for (int i = 1; i < legs.Count; i++)
+            {
+                var a = legs[i - 1];
+                var d = legs[i] - a;
+                float len = d.magnitude;
+                if (len < 1e-3f) continue;
+                if (f.CapsuleCastMoving(a + Vector3.up * (StepUp + Radius), a + Vector3.up * (Height - Radius), Radius, d / len, len, out hit))
+                    return true;
             }
             return false;
         }

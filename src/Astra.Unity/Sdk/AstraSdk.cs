@@ -376,6 +376,11 @@ namespace Astra.Sdk
         public bool CapsuleCast(Vector3 p1, Vector3 p2, float radius, Vector3 direction, float distance, out RaycastHit hit) =>
             Astra.Unity.Compat.CapsuleCast(p1, p2, radius, direction, distance, GroundMask, Ignore, out hit);
 
+        /// <summary>The nearest body the physics moves (a rigidbody that is not kinematic) a capsule swept along a
+        /// direction meets (the same skips); walls and floors are not looked at.</summary>
+        internal bool CapsuleCastMoving(Vector3 p1, Vector3 p2, float radius, Vector3 direction, float distance, out RaycastHit hit) =>
+            Astra.Unity.Compat.CapsuleCastMoving(p1, p2, radius, direction, distance, GroundMask, Ignore, out hit);
+
         /// <summary>Walkable ground below a point (a surface facing up, within <paramref name="reach"/>).</summary>
         public bool GroundBelow(Vector3 point, float reach, out RaycastHit hit) =>
             Raycast(point, Vector3.down, reach, out hit) && hit.normal.y > 0.5f;
