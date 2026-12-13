@@ -185,56 +185,167 @@ namespace Astra.Unity
         }
 
         /// <summary>
-        /// HDRP's FOG VOLUME — the density + colour her picture, composited after HDRP's own fog,
-        /// never sees. <c>density = 1/meanFreePath</c> (HDRP's own unit: the distance at which 63% of
-        /// the light behind a surface is lost); the colour is the fog's authored albedo, tinted by
-        /// the sky's ambient (the light the fog itself scatters INTO the view, same as a real haze
-        /// picks up the sky's colour) and brought to the picture's scale by the camera's exposure — the
-        /// same two numbers <see cref="Ambient"/> and <see cref="Exposure"/> already read, so this adds
-        /// no new readback. <c>(false, …)</c> when there is no active Fog override. Called by
-        /// reflection.
+        /// HDRP's fog BETWEEN the camera and <paramref name="to"/> (her chest) — the haze her picture,
+        /// composited after HDRP's own fog, never sees — as the one exponential fog the engine draws:
+        /// <c>density</c> = the optical depth along the way ÷ its length, so the engine's
+        /// <c>exp(−density·d)</c> leaves exactly as much of her as the game's fog leaves of a thing
+        /// standing there. Along the way, at <see cref="Steps"/> points: the camera's height fog
+        /// (extinction 1/meanFreePath at and below baseHeight, falling as exp(−Δy/H) above it,
+        /// H = 0.144765 × (maximumHeight − baseHeight), none past maxFogDistance), and — with volumetric
+        /// fog on — every Local Volumetric Fog box the point is in, in priority order, by its blending
+        /// mode, faded at its faces (positive/negative fade) and with the distance from the camera
+        /// (distanceFadeStart..End). Its volume mask texture is not read.
+        /// The colour: with volumetric fog, the boxes' and the fog's ALBEDO weighted by what each gives
+        /// to the way (<c>kind</c> 0) — unlit: the foundation lights it with the light that lights her
+        /// (<c>LightFeed.BuildFog</c>), through the fog's anisotropy and probe dimmer, returned with it. Without volumetric fog, the analytic fog's own: Sky Color's tint
+        /// (<c>kind</c> 1: the foundation multiplies it by the sky's mean) or Constant Color times the
+        /// exposure (<c>kind</c> 2, as it is). <c>(false, …)</c> with no Fog override, or nothing on the
+        /// way. The CAMERA's own volume stack: HDRP updates only each camera's
+        /// (HDCamera.UpdateVolumeAndPhysicalParameters → VolumeManager.Update(volumeStack, …)), never
+        /// the shared VolumeManager.instance.stack, which held stale values. Called by reflection, once
+        /// a light message.
         /// </summary>
-        static (bool enabled, float density, Color color) ReadFog(Camera cam)
+        static (bool enabled, float density, Color color, int kind, float anisotropy, float probe) ReadFogAlong(Camera cam, Vector3 to)
         {
-            // The scene's global Fog override, and every Local Volumetric Fog box the camera stands
-            // in (how many games build their haze — Lethal Company's indoor and weather fog is only
-            // local boxes): the densest wins.
-            float meanFreePath = float.PositiveInfinity;
-            Color albedo = Color.black;
-            var stack = VolumeManager.instance?.stack;
-            var fog = stack?.GetComponent<UnityEngine.Rendering.HighDefinition.Fog>();
-            if (fog != null && fog.active && fog.enabled.value)
+            var none = (false, 0f, Color.black, 0, 0f, 1f);
+            if (cam == null) return none;
+            var hd = HDCamera.GetOrCreate(cam);
+            var fog = hd.volumeStack?.GetComponent<UnityEngine.Rendering.HighDefinition.Fog>();
+            if (fog == null || !fog.active || !fog.enabled.value) return none;
+            var from = cam.transform.position;
+            float d = Vector3.Distance(from, to);
+            if (d < 0.05f) return none;
+
+            float sigmaFog = 1f / Mathf.Max(fog.meanFreePath.value, 0.01f);
+            float baseHeight = fog.baseHeight.value;
+            float scaleHeight = 0.144765f * Mathf.Max(0.01f, fog.maximumHeight.value - baseHeight);
+            float maxDistance = fog.maxFogDistance.value > 0 ? fog.maxFogDistance.value : float.MaxValue;
+            Color fogAlbedo = fog.albedo.value;
+            bool volumetric = fog.enableVolumetricFog.value && hd.frameSettings.IsEnabled(FrameSettingsField.Volumetrics);
+            float extent = fog.depthExtent.value;
+            if (volumetric) Boxes();
+
+            float tau = 0f;
+            Color scattered = Color.black;
+            for (int i = 0; i < Steps; i++)
             {
-                meanFreePath = fog.meanFreePath.value;
-                albedo = fog.albedo.value;
-            }
-            if (cam != null)
-            {
-                RefreshLocalFogs();
-                var at = cam.transform.position;
-                foreach (var box in localFogs)
-                {
-                    if (box == null || !box.isActiveAndEnabled) continue;
-                    var p = box.parameters;
-                    var local = Quaternion.Inverse(box.transform.rotation) * (at - box.transform.position);
-                    if (Mathf.Abs(local.x) > p.size.x * 0.5f || Mathf.Abs(local.y) > p.size.y * 0.5f || Mathf.Abs(local.z) > p.size.z * 0.5f) continue;
-                    if (p.meanFreePath < meanFreePath)
+                float t = (i + 0.5f) / Steps;
+                var p = Vector3.Lerp(from, to, t);
+                float dist = t * d;
+                float sigma = dist <= maxDistance ? sigmaFog * Mathf.Exp(-Mathf.Max(0f, p.y - baseHeight) / scaleHeight) : 0f;
+                Color s = fogAlbedo * sigma;
+                if (volumetric && dist <= extent)
+                    foreach (var box in boxes)
                     {
-                        meanFreePath = p.meanFreePath;
-                        albedo = p.albedo;
+                        float w = box.Weight(p, dist);
+                        if (w <= 0f) continue;
+                        Color bs = box.Albedo * box.Sigma;
+                        switch (box.Blend)
+                        {
+                            case LocalVolumetricFogBlendingMode.Overwrite:
+                                sigma = Mathf.Lerp(sigma, box.Sigma, w);
+                                s = Color.Lerp(s, bs, w);
+                                break;
+                            case LocalVolumetricFogBlendingMode.Multiply:
+                                float m = Mathf.Lerp(1f, box.Sigma, w);
+                                sigma *= m;
+                                s *= m;
+                                break;
+                            case LocalVolumetricFogBlendingMode.Min:
+                                if (box.Sigma < sigma) { sigma = Mathf.Lerp(sigma, box.Sigma, w); s = Color.Lerp(s, bs, w); }
+                                break;
+                            case LocalVolumetricFogBlendingMode.Max:
+                                if (box.Sigma > sigma) { sigma = Mathf.Lerp(sigma, box.Sigma, w); s = Color.Lerp(s, bs, w); }
+                                break;
+                            default: // Additive
+                                sigma += w * box.Sigma;
+                                s += bs * w;
+                                break;
+                        }
                     }
-                }
+                tau += sigma;
+                scattered += s;
             }
-            if (float.IsInfinity(meanFreePath)) return (false, 0f, Color.black);
-            float density = 1f / Mathf.Max(meanFreePath, 0.01f);
-            // The fog scatters the light around it into the view: the sky's, where the scene has one;
-            // with none readable (a lamp-lit interior), its albedo at the picture's exposure, which the
-            // engine then holds under her own light.
-            float exposure = Exposure(cam);
-            float ambientMean = MeanLuma(Ambient(cam));
-            float scale = (exposure > 0 ? exposure : 1f) * (ambientMean > 1e-4f ? ambientMean : 1f);
-            Color color = new Color(albedo.r * scale, albedo.g * scale, albedo.b * scale, 1f);
-            return (true, density, color);
+            if (!(tau > 1e-6f)) return none;
+            float density = tau / Steps; // = optical depth / d: each sample stands for d/Steps metres
+            if (volumetric)
+                return (true, density, new Color(scattered.r / tau, scattered.g / tau, scattered.b / tau, 1f), 0,
+                        Mathf.Clamp(fog.anisotropy.value, -1f, 1f), Mathf.Max(0f, fog.globalLightProbeDimmer.value));
+            if (fog.colorMode.value == FogColorMode.ConstantColor)
+            {
+                float e = Exposure(cam);
+                if (!(e > 0)) return none;
+                var c = fog.color.value;
+                return (true, density, new Color(c.r * e, c.g * e, c.b * e, 1f), 2, 0f, 1f);
+            }
+            var tint = fog.tint.value;
+            return (true, density, new Color(tint.r, tint.g, tint.b, 1f), 1, 0f, 1f);
+        }
+
+        /// <summary>The points along the way the fog is summed at.</summary>
+        const int Steps = 24;
+
+        /// <summary>One Local Volumetric Fog box, as read for one light message.</summary>
+        struct Box
+        {
+            public Vector3 Centre, Half, PositiveFade, NegativeFade;
+            public Quaternion Inverse;
+            public float Sigma, FadeStart, FadeEnd;
+            public Color Albedo;
+            public bool Invert;
+            public int Priority;
+            public LocalVolumetricFogBlendingMode Blend;
+
+            /// <summary>How much of it is at <paramref name="p"/>, <paramref name="dist"/> metres from the
+            /// camera: 0 outside, its face fades (fractions of its size) and its fade with distance.</summary>
+            public float Weight(Vector3 p, float dist)
+            {
+                var l = Inverse * (p - Centre);
+                if (Mathf.Abs(l.x) > Half.x || Mathf.Abs(l.y) > Half.y || Mathf.Abs(l.z) > Half.z) return 0f;
+                // 0 at its negative face, 1 at its positive one.
+                float ux = Half.x > 0 ? l.x / (2 * Half.x) + 0.5f : 0.5f;
+                float uy = Half.y > 0 ? l.y / (2 * Half.y) + 0.5f : 0.5f;
+                float uz = Half.z > 0 ? l.z / (2 * Half.z) + 0.5f : 0.5f;
+                float f = Ramp(1 - ux, PositiveFade.x) * Ramp(1 - uy, PositiveFade.y) * Ramp(1 - uz, PositiveFade.z)
+                        * Ramp(ux, NegativeFade.x) * Ramp(uy, NegativeFade.y) * Ramp(uz, NegativeFade.z);
+                if (Invert) f = 1 - f;
+                if (FadeEnd > FadeStart) f *= Mathf.Clamp01((FadeEnd - dist) / (FadeEnd - FadeStart));
+                else if (dist > FadeEnd) return 0f;
+                return f;
+            }
+
+            static float Ramp(float x, float fade) => fade > 1e-4f ? Mathf.Clamp01(x / fade) : 1f;
+        }
+
+        static readonly System.Collections.Generic.List<Box> boxes = new System.Collections.Generic.List<Box>();
+
+        /// <summary>The scene's active boxes, read into <see cref="boxes"/> in priority order (a higher
+        /// priority blends over a lower one).</summary>
+        static void Boxes()
+        {
+            RefreshLocalFogs();
+            boxes.Clear();
+            foreach (var f in localFogs)
+            {
+                if (f == null || !f.isActiveAndEnabled) continue;
+                var p = f.parameters;
+                boxes.Add(new Box
+                {
+                    Centre = f.transform.position,
+                    Half = p.size * 0.5f,
+                    Inverse = Quaternion.Inverse(f.transform.rotation),
+                    Sigma = 1f / Mathf.Max(p.meanFreePath, 0.01f),
+                    Albedo = p.albedo,
+                    PositiveFade = p.positiveFade,
+                    NegativeFade = p.negativeFade,
+                    Invert = p.invertFade,
+                    FadeStart = p.distanceFadeStart,
+                    FadeEnd = p.distanceFadeEnd,
+                    Priority = p.priority,
+                    Blend = p.blendingMode,
+                });
+            }
+            boxes.Sort((a, b) => a.Priority.CompareTo(b.Priority));
         }
 
         static readonly System.Collections.Generic.List<LocalVolumetricFog> localFogs = new System.Collections.Generic.List<LocalVolumetricFog>();
@@ -248,18 +359,6 @@ namespace Astra.Unity
             nextFogScan = Time.unscaledTime + 2f;
             localFogs.Clear();
             localFogs.AddRange(UnityEngine.Object.FindObjectsOfType<LocalVolumetricFog>());
-        }
-
-        /// <summary>The mean luminance of a spherical-harmonics probe's DC term (band 0) — the
-        /// ambient's overall level, used to tint HDRP's fog with the sky it scatters.</summary>
-        static float MeanLuma(SphericalHarmonicsL2 sh)
-        {
-            // Band 0 (l=0) is a constant term per channel: sh[c, 0] * k0 is that channel's share of a
-            // uniform ambient (Ramamoorthi & Hanrahan); k0 = 1/(2*sqrt(PI)) for the normalisation
-            // Unity's SphericalHarmonicsL2 uses.
-            const float k0 = 0.282095f;
-            float r = Mathf.Max(0, sh[0, 0] * k0), g = Mathf.Max(0, sh[1, 0] * k0), b = Mathf.Max(0, sh[2, 0] * k0);
-            return 0.2126f * r + 0.7152f * g + 0.0722f * b;
         }
     }
 }

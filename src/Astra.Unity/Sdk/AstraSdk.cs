@@ -102,6 +102,7 @@ namespace Astra.Sdk
         internal IPathHint PathHint;
         internal Func<Light> Sun;
         internal float? LookFloor, LookCeiling;
+        internal Func<Light, bool> LightsIgnored;
         internal readonly List<Action<FrameContext>> FrameHandlers = new List<Action<FrameContext>>();
         /// <summary>What this game sends: the foundation's measured two, then <see cref="DeclareParam"/>'s.</summary>
         internal readonly ParamDeclarations Declared = new ParamDeclarations(ParamDecl.Speed, ParamDecl.Airborne);
@@ -211,6 +212,19 @@ namespace Astra.Sdk
         {
             LookFloor = floor;
             LookCeiling = ceiling;
+            return this;
+        }
+
+        /// <summary>
+        /// Lights of this game that must not light her: true for a light she should not get. A game's
+        /// light that is not a lamp in its world (Lethal Company's night vision, a dim light the game keeps
+        /// on its player inside a building so the walls are faintly seen) lit her brighter than the walls
+        /// it is meant for. Asked of each point and spot light near her, every light message; a throw
+        /// switches the integration off, as any of its callbacks.
+        /// </summary>
+        public GameIntegration IgnoreLights(Func<Light, bool> ignore)
+        {
+            LightsIgnored = ignore;
             return this;
         }
 

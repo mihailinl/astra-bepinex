@@ -101,7 +101,20 @@ namespace Astra.Unity
 #if !IL2CPP
         static readonly Dictionary<int, Component> dimmerComponent = new Dictionary<int, Component>();
         static readonly Dictionary<int, PropertyInfo> dimmerProperty = new Dictionary<int, PropertyInfo>();
+        static readonly Dictionary<int, PropertyInfo> volumetricProperty = new Dictionary<int, PropertyInfo>();
 #endif
+
+        /// <summary>HDRP's per-light multiplier of what the light gives the volumetric fog
+        /// (<c>HDAdditionalLightData.volumetricDimmer</c>) — the fog's, where <see cref="LightDimmer"/> is
+        /// the surfaces'. 1 where there is none, and always under IL2CPP, as <see cref="LightDimmer"/>.</summary>
+        public static float VolumetricDimmer(Light l)
+        {
+#if IL2CPP
+            return 1f;
+#else
+            return HdLightFloat(l, "volumetricDimmer", volumetricProperty);
+#endif
+        }
 
         /// <summary>HDRP's own per-light multiplier (<c>HDAdditionalLightData.lightDimmer</c>), read
         /// by reflection so this assembly never references the HDRP package; 1 where there is none (no
@@ -112,6 +125,14 @@ namespace Astra.Unity
 #if IL2CPP
             return 1f;
 #else
+            return HdLightFloat(l, "lightDimmer", dimmerProperty);
+#endif
+        }
+
+#if !IL2CPP
+        /// <summary>A float property of the light's <c>HDAdditionalLightData</c>; 1 where there is none.</summary>
+        static float HdLightFloat(Light l, string name, Dictionary<int, PropertyInfo> properties)
+        {
             if (l == null) return 1f;
             int id = l.GetInstanceID();
             if (!dimmerComponent.TryGetValue(id, out var comp))
@@ -122,18 +143,18 @@ namespace Astra.Unity
                     comp = c;
                     break;
                 }
-                if (dimmerComponent.Count > 4096) { dimmerComponent.Clear(); dimmerProperty.Clear(); }
+                if (dimmerComponent.Count > 4096) { dimmerComponent.Clear(); dimmerProperty.Clear(); volumetricProperty.Clear(); }
                 dimmerComponent[id] = comp; // null cached too: no HDAdditionalLightData on this light
             }
             if (comp == null) return 1f;
-            if (!dimmerProperty.TryGetValue(id, out var prop))
+            if (!properties.TryGetValue(id, out var prop))
             {
-                prop = comp.GetType().GetProperty("lightDimmer");
-                dimmerProperty[id] = prop;
+                prop = comp.GetType().GetProperty(name);
+                properties[id] = prop;
             }
             return prop != null && prop.PropertyType == typeof(float) ? (float)prop.GetValue(comp, null) : 1f;
-#endif
         }
+#endif
 
         /// <summary>The nearest hit along a ray, skipping colliders in <paramref name="ignore"/> and triggers.</summary>
         public static bool Raycast(Vector3 origin, Vector3 dir, float distance, int mask, HashSet<int> ignore, out RaycastHit nearest)

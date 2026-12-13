@@ -367,13 +367,21 @@ camera's picture reprojected into that view, so a camera looking roughly where t
 her right. URP games only, for now. Content Warning's integration uses it for the video camera and
 mirrors.
 
-### Light: `UseSun` and `UseLook`
+### Light: `UseSun`, `UseLook` and `IgnoreLights`
 
 - `UseSun(Func<Light>)`: the light that is this game's sun (null: no sun now). The default is the
   scene's sun, else its brightest directional light.
 - `UseLook(floor, ceiling = 1.40f)`: the band her light is held in. Lower the floor for a game whose
-  dark is darker than most (Lethal Company uses `UseLook(floor: 0.10f)`). The engine bounds the floor
-  to 0.05–0.40 and the ceiling to 0.8–2.0. Set it only after looking at her in the game.
+  dark is darker than most (Lethal Company uses the engine's lowest, `UseLook(floor: 0.05f)`). The engine
+  bounds the floor to 0.05–0.40 and the ceiling to 0.8–2.0. Set it only after looking at her in the game.
+- `IgnoreLights(Func<Light, bool>)`: true for a light of the game that must not light her: not a lamp of
+  its world, but a light it keeps for the player's own eyes (Lethal Company's night vision inside a
+  building). It is then neither one of her lamps nor in the light of her fog. The `[Diagnostics] Light`
+  setting logs every lamp near her each second, with how much of her it reaches, to find such a light:
+  `(no shadow)` marks a lamp the game draws no shadow for, which lights her through any wall as it lights
+  the game's own characters; `(0.6 of 5)` is the share of her five points (head, chest, hips, shoulders)
+  a lamp with a shadow reaches. That reach is eased over 0.3 s, so a lamp does not flicker on her as she
+  steps under its edge.
 
 ### An item in her hand: `UseBones` and `HoldItem`
 

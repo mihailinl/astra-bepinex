@@ -23,7 +23,8 @@ namespace Astra.Unity
     /// <c>ambientSrc</c> says which, and how OPEN the sky above her is (<c>open</c>) travels whenever
     /// it is not local, for the engine's own sky estimate;</item>
     /// <item>the LAMPS — the point and spot lights that reach her (a flashlight, a ceiling lamp), the
-    /// eight strongest where she stands, none behind a wall, each flagged HELD when it rides the
+    /// eight strongest where she stands, none behind a wall (only a lamp the game draws a shadow for
+    /// can be hidden; how much of her it reaches is eased), each flagged HELD when it rides the
     /// camera or the player — ranked unheld-first, so a carried light never bumps a bolted one out
     /// just by being brighter this instant. A lamp sent last time (unheld) keeps a slot while it
     /// still clears 70% of the weakest lamp it would have to displace, so two close lamps do not
@@ -51,10 +52,16 @@ namespace Astra.Unity
         readonly List<Candidate> sunCandidates = new List<Candidate>();
         readonly List<Candidate> priority = new List<Candidate>();  // lamps, hysteresis-ordered
         readonly List<Lamp> lamps = new List<Lamp>();
+        readonly List<string> lampNotes = new List<string>(); // Detail: each lamp considered, with its reach
+        Color lampFog; // what the sent lamps give the fog at her chest, in her light's scale
+        Vector3? viewFrom; // the camera this message is for, where it stands (the fog's phase angle)
         readonly List<Sun> suns = new List<Sun>();                  // extra suns besides the primary
         readonly HashSet<int> lastLampIds = new HashSet<int>();
         readonly HashSet<int> newLampIds = new HashSet<int>();
         readonly Dictionary<int, float> sunVisible = new Dictionary<int, float>(); // per-light eased Visible (GetInstanceID)
+        readonly Dictionary<int, Vector2> lampReach = new Dictionary<int, Vector2>(); // per-lamp eased reach (x) and when (y)
+        readonly List<Vector2> nearest = new List<Vector2>(); // (distance, index in priority) of the lamps a wall can hide
+        readonly Vector3[] lampPoints = new Vector3[5]; // head, chest, hips and both shoulders, seen from one lamp
         readonly Vec3[] cube = new Vec3[6];
         readonly Vector3[] probeDirections =
             { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
@@ -81,10 +88,27 @@ namespace Astra.Unity
         /// from <see cref="RenderSettings"/>' ambient COLOURS.</summary>
         static bool noLocalProbes, noAmbientProbe;
 
-        /// <summary>HDRP's own Fog volume (<see cref="Physical"/> only — Built-in/URP read
-        /// <c>RenderSettings.fog</c> directly); null = no adapter. <c>enabled</c> false = no active
-        /// fog override.</summary>
-        public Func<(bool enabled, float density, Color color)> PipelineFog { get; set; }
+        /// <summary>HDRP's fog between the camera and the point given (her chest), as one exponential fog
+        /// (<see cref="Physical"/> only — Built-in/URP read <c>RenderSettings.fog</c> directly): its
+        /// density, its colour and the colour's kind (0: an albedo the light at her lights; 1: a tint of
+        /// the sky; 2: a colour as it is). Null = no adapter; <c>enabled</c> false = no fog on the way.</summary>
+        public Func<Vector3, (bool enabled, float density, Color color, int kind, float anisotropy, float probe)> PipelineFog { get; set; }
+
+        // The HDRP fog as last sent, eased toward the fog read now (BuildFog): a camera stepping into a
+        // fog box changed the fog's density and colour four- to fivefold from one message to the next,
+        // and she flickered light and dark as the ship landed (live check 2026-12-13).
+        double fogDensity, fogR, fogG, fogB;
+        float fogAt = -1;
+        /// <summary>The time the HDRP fog takes to come most of the way (1 − 1/e) to a new reading, seconds.</summary>
+        const float FogEase = 0.3f;
+
+        /// <summary>The integration's lights that must not light her (<c>IgnoreLights</c>): never a lamp,
+        /// so never in the fog's light either. Null = none.</summary>
+        public Func<Light, bool> Ignored { get; set; }
+
+        /// <summary>Every lamp near her in <see cref="Summary"/>: its name, how much of her it reaches and
+        /// what it gives her (the Diagnostics "Light" setting). For a tester chasing a light that flickers.</summary>
+        public bool Detail { get; set; }
 
         /// <summary>Send <c>light.fog</c> at all — off for an engine whose <c>caps</c> left out
         /// <c>"light.fog"</c>; true (the default) for one that never said <c>caps</c>.</summary>
@@ -134,6 +158,7 @@ namespace Astra.Unity
                 last = own;
                 return own;
             }
+            viewFrom = camera != null ? camera.transform.position : (Vector3?)null;
             points[0] = feet + Vector3.up * (0.92f * height); // head
             points[1] = feet + Vector3.up * (0.72f * height); // chest
             points[2] = feet + Vector3.up * (0.5f * height);  // hips
@@ -174,8 +199,7 @@ namespace Astra.Unity
             // that call is the engine's now (it has ambientSrc and open to make it with).
             double? open = ambientSrc != "local" ? (double?)Open(chest, ignore) : null;
 
-            Lamps(chest, ignore, camera, playerRoot);
-            Fog? fog = SendFog ? BuildFog() : null;
+            Lamps(chest, height, ignore, camera, playerRoot);
 
             // The cube's mean as the one ambient colour too: an engine from before the cube reads that.
             double r = 0, g = 0, b = 0;
@@ -185,6 +209,7 @@ namespace Astra.Unity
                 g += f.Y / 6;
                 b += f.Z / 6;
             }
+            Fog? fog = SendFog ? BuildFog(s, open, r, g, b, chest) : null;
             string json = Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog);
             if (wantSummary)
             {
@@ -198,8 +223,10 @@ namespace Astra.Unity
                           (held > 0 ? $" ({held} held)" : "") +
                           (look.HasValue ? $", look {look.Value.Floor:0.##}..{look.Value.Ceiling:0.##}" : "") +
                           (fog.HasValue ? $", fog {fog.Value.Mode} " +
-                              (fog.Value.Mode == "linear" ? $"{fog.Value.Start:0.#}..{fog.Value.End:0.#}m" : $"density {fog.Value.Density:0.###}") : "") +
+                              (fog.Value.Mode == "linear" ? $"{fog.Value.Start:0.#}..{fog.Value.End:0.#}m" : $"density {fog.Value.Density:0.###}") +
+                              $" colour {fog.Value.Color.X:0.####}/{fog.Value.Color.Y:0.####}/{fog.Value.Color.Z:0.####}" : "") +
                           (Physical ? $", exposure {Exposure:0.######}" : "") +
+                          (Detail && lampNotes.Count > 0 ? $"; lamps: {string.Join(", ", lampNotes)}" : "") +
                           (PostExposure != 1f ? $", post-exposure ×{PostExposure:0.###}" : "");
             }
             if (json == null || json == last) return null;
@@ -215,6 +242,8 @@ namespace Astra.Unity
             last = null;
             lastLampIds.Clear();
             sunVisible.Clear();
+            lampReach.Clear();
+            fogAt = -1;
             Compat.ClearShadowCache();
         }
 
@@ -224,27 +253,108 @@ namespace Astra.Unity
         /// after every one of these readings.</summary>
         float DirectScale => (Physical ? Exposure / Mathf.PI : 1f) * PostExposure;
 
+        /// <summary>The engine's ceiling for any light channel (astra-companion
+        /// <c>src/platform/bridge/protocol/light.rs</c>, <c>MAX_LIGHT</c>): one channel above it and the
+        /// engine refuses the whole <c>light</c> message.</summary>
+        const double MaxLight = 16;
+
+        /// <summary>A lit fog channel within the engine's bounds: the lamps' light grows as 1/d² at her chest,
+        /// and a flashlight held right at her could pass the ceiling, which would cost her every light
+        /// exactly under it.</summary>
+        static double FogChannel(double v) => Math.Min(MaxLight, Math.Max(0, v));
+
         /// <summary>The haze her picture, composited after the game's own post-processing, never
         /// sees. Built-in/URP: <c>RenderSettings.fog</c> verbatim (colour, mode, density/extent).
-        /// HDRP (<see cref="Physical"/>): its own Fog volume through <see cref="PipelineFog"/>,
-        /// already lit and exposed. Every colour takes <see cref="PostExposure"/> like every other
-        /// light value. Null when there is no fog, or a misconfigured scene's numbers would not pass
-        /// the engine's bounds (end &lt;= start, a non-positive density) — dropping only the fog,
+        /// HDRP (<see cref="Physical"/>): the fog between the camera and her chest through
+        /// <see cref="PipelineFog"/> — an equivalent density and, with volumetric fog, its unlit albedo,
+        /// weighted by what each fog gives to the way; that fog is LIT HERE, as HDRP's volumetric lighting
+        /// lights it — each light's illuminance times the phase function toward the camera
+        /// (<see cref="Phase"/>, the fog's anisotropy) and its volumetric dimmer, never the light a surface
+        /// returns — with the light that lights her: her ambient (<paramref name="ar"/>..<paramref name="ab"/>,
+        /// the cube's mean, times the fog's probe dimmer), the sun as
+        /// far as the sky over her is open (<paramref name="open"/> — the fog is the air between the
+        /// camera and her, lit where she herself may stand in a shadow; none where her ambient comes
+        /// from local probes, which then carry it), and the lamps at her chest with their cones. With
+        /// no light the fog is black ON PURPOSE: she goes dark with the scene, and under a flashlight
+        /// the haze around her takes its light. Every colour takes <see cref="PostExposure"/> like every
+        /// other light value. Without volumetric fog, HDRP's analytic colour: Sky Color's tint times the
+        /// sky's mean, or Constant Color as it is. Density and colour are eased (<see cref="FogEase"/>);
+        /// every channel within the engine's ceiling. Null when there is no fog, or a misconfigured scene's numbers would not
+        /// pass the engine's bounds (end &lt;= start, a non-positive density) — dropping only the fog,
         /// never the rest of the message.</summary>
-        Fog? BuildFog()
+        Fog? BuildFog(Sun? sun, double? open, double ar, double ag, double ab, Vector3 chest)
         {
             if (Physical)
             {
                 // Named explicitly: a bare `var` here would merge the ternary's branches into an
                 // UNNAMED tuple type (the literal fallback carries no names), and `.enabled` below
                 // would not compile.
-                (bool enabled, float density, Color color) f = PipelineFog != null ? PipelineFog() : default;
-                if (!f.enabled || !(f.density > 0)) return null;
+                (bool enabled, float density, Color color, int kind, float anisotropy, float probe) f = PipelineFog != null ? PipelineFog(chest) : default;
+                if (!f.enabled || !(f.density > 0))
+                {
+                    fogAt = -1; // nothing to ease from: the next fog starts where it is read
+                    return null;
+                }
+                double cr, cg, cb;
+                switch (f.kind)
+                {
+                    case 1: // Sky Color: its tint over the sky's mean, already on the picture's scale
+                        cr = f.color.r * ar;
+                        cg = f.color.g * ag;
+                        cb = f.color.b * ab;
+                        break;
+                    case 2: // Constant Color, exposed by the adapter
+                        cr = f.color.r * PostExposure;
+                        cg = f.color.g * PostExposure;
+                        cb = f.color.b * PostExposure;
+                        break;
+                    default:
+                        // The light the fog itself scatters toward the camera, as HDRP's volumetric
+                        // lighting gives it: a light's illuminance times the PHASE function toward the
+                        // camera (Cornette-Shanks, the fog's anisotropy) times its volumetric dimmer, and
+                        // the sky's probe times the fog's probe dimmer. Not the light a surface facing it
+                        // returns (illuminance / π): the sun lit her fog four times too bright, and she
+                        // stood out of the storm brighter than the haze round her (live check 2026-12-13).
+                        // Her ambient (the cube's mean = the mean radiance an isotropic fog takes) is in the
+                        // picture's scale with PostExposure; the sun's intensity and the lamps' light carry
+                        // DirectScale (… / π), which holds PostExposure too.
+                        double sky = 0;
+                        if (sun.HasValue && open.HasValue)
+                        {
+                            float dimmer = Compat.LightDimmer(this.sun);
+                            // The angle between the way to the sun and the camera's ray to her (HDRP's cosθ).
+                            float cos = viewFrom.HasValue && this.sun != null ? Vector3.Dot(-this.sun.transform.forward.normalized, (chest - viewFrom.Value).normalized) : 0f;
+                            sky = sun.Value.Intensity * open.Value * Math.PI * Phase(f.anisotropy, cos)
+                                  * (dimmer > 1e-4f ? Compat.VolumetricDimmer(this.sun) / dimmer : 1f);
+                        }
+                        double probe = f.probe;
+                        cr = f.color.r * (ar * probe + lampFog.r + (sun.HasValue ? sun.Value.Color.X * sky : 0));
+                        cg = f.color.g * (ag * probe + lampFog.g + (sun.HasValue ? sun.Value.Color.Y * sky : 0));
+                        cb = f.color.b * (ab * probe + lampFog.b + (sun.HasValue ? sun.Value.Color.Z * sky : 0));
+                        break;
+                }
+                float now = Time.unscaledTime;
+                if (fogAt < 0 || now - fogAt > 1f)
+                {
+                    fogDensity = f.density;
+                    fogR = cr;
+                    fogG = cg;
+                    fogB = cb;
+                }
+                else
+                {
+                    double k = 1 - Math.Exp(-(now - fogAt) / FogEase);
+                    fogDensity += (f.density - fogDensity) * k;
+                    fogR += (cr - fogR) * k;
+                    fogG += (cg - fogG) * k;
+                    fogB += (cb - fogB) * k;
+                }
+                fogAt = now;
                 return new Fog
                 {
-                    Color = new Vec3(Fine(f.color.r * PostExposure), Fine(f.color.g * PostExposure), Fine(f.color.b * PostExposure)),
+                    Color = new Vec3(Fine(FogChannel(fogR)), Fine(FogChannel(fogG)), Fine(FogChannel(fogB))),
                     Mode = "exp",
-                    Density = Quantise(f.density),
+                    Density = Quantise(fogDensity),
                 };
             }
             if (!RenderSettings.fog) return null;
@@ -262,6 +372,15 @@ namespace Astra.Unity
                 default: // Exponential
                     return RenderSettings.fogDensity > 0 ? new Fog { Color = color, Mode = "exp", Density = Quantise(RenderSettings.fogDensity) } : (Fog?)null;
             }
+        }
+
+        /// <summary>HDRP's Cornette-Shanks phase function for anisotropy <paramref name="g"/> at
+        /// <paramref name="cos"/> (the way to the light · the camera's ray): what share of the light an
+        /// isotropic-to-forward fog scatters toward the camera, per steradian; 1/(4π) averaged over every way.</summary>
+        static double Phase(float g, float cos)
+        {
+            double gg = g * g;
+            return 3.0 / (8.0 * Math.PI) * (1 - gg) / (2 + gg) * (1 + cos * cos) / Math.Pow(Math.Max(1e-4, 1 + gg - 2 * g * cos), 1.5);
         }
 
         /// <summary>The sun struct for one directional light (the primary or an extra): its colour
@@ -482,14 +601,16 @@ namespace Astra.Unity
             return openShare;
         }
 
-        /// <summary>The eight strongest point and spot lights at her chest, none behind a wall.
+        /// <summary>The eight strongest point and spot lights at her chest, none behind a wall — a lamp
+        /// with no shadow is never hidden; one with a shadow is asked with five rays (the nearest
+        /// <see cref="MaxLampRays"/>) or one, and its reach eased over <see cref="LampEase"/>.
         /// Candidates are ranked unheld-first (by score), held ones last, so a carried light never
         /// bumps a bolted one out of the top 8 just by being brighter this instant; the fresh top 8
         /// of that order is the start. A lamp sent last time (unheld, and not already in the top 8)
         /// then displaces the weakest unheld lamp in the top 8 that is not itself an incumbent,
         /// PROVIDED it still clears 70% of that lamp's score — so two close lamps do not swap every
         /// message, but a lamp that beats an incumbent by more than 1/0.7 gets in at once.</summary>
-        void Lamps(Vector3 chest, HashSet<int> ignore, Camera camera, GameObject playerRoot)
+        void Lamps(Vector3 chest, float height, HashSet<int> ignore, Camera camera, GameObject playerRoot)
         {
             if (Time.unscaledTime > nextLampSearch)
             {
@@ -503,6 +624,7 @@ namespace Astra.Unity
             foreach (var l in sceneLights)
             {
                 if (l == null || !l.isActiveAndEnabled || l.intensity <= 0 || l.range <= 0 || l.cullingMask == 0 || InProbes(l)) continue;
+                if (Ignored != null && Ignored(l)) continue;
                 float d = Vector3.Distance(l.transform.position, chest);
                 if (d >= l.range) continue;
                 var c = Rgb(l);
@@ -533,24 +655,53 @@ namespace Astra.Unity
                 if (weakest >= 0 && incumbent.Score >= 0.7f * priority[weakest].Score) priority[weakest] = incumbent;
             }
 
+            // The lamps a wall can hide (the game draws a shadow for them), nearest first: only the
+            // nearest few are asked with all five rays, so the cost stays the same however many
+            // lamps a room holds.
+            nearest.Clear();
+            for (int i = 0; i < priority.Count; i++)
+                if (priority[i].Light.shadows != LightShadows.None)
+                    nearest.Add(new Vector2(Vector3.Distance(priority[i].Light.transform.position, chest), i));
+            nearest.Sort((a, b) => a.x.CompareTo(b.x));
+            if (lampReach.Count > 512) lampReach.Clear(); // lamps of scenes long unloaded
+
             lamps.Clear();
             newLampIds.Clear();
-            foreach (var cand in priority)
+            lampFog = Color.black;
+            lampNotes.Clear();
+            for (int ci = 0; ci < priority.Count; ci++)
             {
                 if (lamps.Count == MaxLamps) break;
+                var cand = priority[ci];
                 var l = cand.Light;
                 var at = l.transform.position;
-                // A wall between it and her: rays FROM the lamp to her head and chest. Cast that way, the
-                // lamp's own fixture (a shade, a globe, the hand that holds a flashlight) cannot hide it:
-                // a ray never hits a collider it starts inside.
-                float reach = 0;
-                for (int i = 0; i < 2; i++)
+                // How much of her it reaches. A lamp that draws no shadow lights her through any wall,
+                // as it lights the player's suit: never hidden. One that does: rays FROM the lamp — cast
+                // that way, its own fixture (a shade, a globe, the hand that holds a flashlight) cannot
+                // hide it, a ray never hits a collider it starts inside — to her head, chest, hips and
+                // both shoulders for the nearest MaxLampRays lamps, to her chest alone for the rest.
+                // Eased over LampEase: two rays flipped a ceiling lamp 1 → 0 → 0.5 → 1 as she shifted a
+                // step under it, and she flickered (live check 2026-12-13).
+                int rays = 0;
+                float raw = 1;
+                if (l.shadows != LightShadows.None)
                 {
-                    var to = points[i] - at;
-                    float dist = to.magnitude;
-                    if (dist <= 1e-3f || !Compat.Shadowed(at, to / dist, dist, ignore)) reach += 0.5f;
+                    int rank = 0;
+                    while (rank < nearest.Count && (int)nearest[rank].y != ci) rank++;
+                    rays = rank < MaxLampRays ? LampPoints(at, chest, height) : 1;
+                    int lit = 0;
+                    for (int i = 0; i < rays; i++)
+                    {
+                        var to = (rays == 1 ? chest : lampPoints[i]) - at;
+                        float dist = to.magnitude;
+                        if (dist <= 1e-3f || !Compat.Shadowed(at, to / dist, dist, ignore)) lit++;
+                    }
+                    raw = lit / (float)rays;
                 }
-                if (reach <= 0) continue;
+                float reach = EasedReach(l, raw);
+                if (Detail) lampNotes.Add($"'{l.name}'{(cand.Held ? " held" : "")} {Vector3.Distance(at, chest):0.0} m reach {reach:0.##}" +
+                                          (rays == 0 ? " (no shadow)" : $" ({raw:0.##} of {rays})"));
+                if (reach <= 0.01f) continue;
                 float d = Vector3.Distance(at, chest);
                 float window = Window(d, l.range);
                 var c = Rgb(l);
@@ -576,10 +727,48 @@ namespace Astra.Unity
                     lamp.CosInner = Quantise(Mathf.Cos(0.5f * InnerAngle(l) * Mathf.Deg2Rad));
                 }
                 lamps.Add(lamp);
+                // What the engine makes of it at her chest (intensity × window / d², its colour, the
+                // cone), as the fog around her scatters it: × π (DirectScale holds a Lambert's 1/π)
+                // × the phase function averaged over every way, 1/(4π), × its volumetric dimmer.
+                lampFog += c * (Falloff(l, d) * DirectScale * reach * Cone(l, chest) * 0.25f * Compat.VolumetricDimmer(l));
                 newLampIds.Add(l.GetInstanceID());
             }
             lastLampIds.Clear();
             lastLampIds.UnionWith(newLampIds);
+        }
+
+        /// <summary>How many of the lamps a wall can hide are asked with all five rays (the nearest).</summary>
+        const int MaxLampRays = 4;
+
+        /// <summary>The time a lamp's reach takes to come most of the way (1 − 1/e) to a new reading, seconds.</summary>
+        const float LampEase = 0.3f;
+
+        /// <summary>Her five points as one lamp sees them, into <see cref="lampPoints"/>: head, chest, hips
+        /// (<see cref="points"/>) and both shoulders, 0.18·height off her chest along the horizontal axis
+        /// across the lamp's own direction to her (world X when it hangs straight over her). Returns 5.</summary>
+        int LampPoints(Vector3 at, Vector3 chest, float height)
+        {
+            var flat = new Vector2(chest.x - at.x, chest.z - at.z);
+            var side = flat.sqrMagnitude > 1e-6f ? new Vector3(-flat.y, 0, flat.x).normalized : Vector3.right;
+            lampPoints[0] = points[0];
+            lampPoints[1] = points[1];
+            lampPoints[2] = points[2];
+            lampPoints[3] = chest + side * (0.18f * height);
+            lampPoints[4] = chest - side * (0.18f * height);
+            return lampPoints.Length;
+        }
+
+        /// <summary>A lamp's reach eased toward what was just measured (<see cref="LampEase"/>), per lamp;
+        /// seeded with the raw value the first time a lamp is seen, or when it was not seen for a second.</summary>
+        float EasedReach(Light l, float raw)
+        {
+            int id = l.GetInstanceID();
+            float now = Time.unscaledTime;
+            float v = raw;
+            if (lampReach.TryGetValue(id, out var was) && now - was.y <= 1f)
+                v = was.x + (raw - was.x) * (1 - Mathf.Exp(-(now - was.y) / LampEase));
+            lampReach[id] = new Vector2(v, now);
+            return v;
         }
 
         /// <summary>Is this lamp carried — on the camera, or on the player's own root? No distance

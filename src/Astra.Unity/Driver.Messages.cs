@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // A readability shard of Driver: the messages sent to Astra.
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Astra.Bridge;
@@ -25,12 +26,16 @@ namespace Astra.Unity
             var choose = integration?.Sun;
             Light sun = choose != null ? Guarded("sun", () => choose(), () => null) : null;
             light.SendFog = link.Supports("light.fog");
+            // The integration's lights that must not light her, under ITS guard like its sun.
+            var ignored = integration?.LightsIgnored;
+            light.Ignored = ignored != null ? l => Guarded("lights ignored", () => ignored(l), () => false) : (Func<Light, bool>)null;
+            light.Detail = settings.LightLog.Value;
             light.Physical = hdrp;
             if (hdrp)
             {
                 light.Exposure = HdrpHook.Exposure(cam);
                 light.PipelineAmbient ??= directions => HdrpHook.Ambient(main, directions);
-                light.PipelineFog ??= () => HdrpHook.Fog(main);
+                light.PipelineFog ??= to => HdrpHook.Fog(main, to);
             }
             // URP 17's post-exposure (1 elsewhere, including HDRP: its own exposure already
             // covers it): read once per light message, folded into every value the feed sends.
@@ -43,11 +48,12 @@ namespace Astra.Unity
             // Summary text only when it might actually be logged, not on every call (up to
             // 20 Hz) only for this comparison to throw it away unread the other ~19 times.
             bool wantSummary = Time.unscaledTime > nextLightLog;
+            float every = light.Detail ? 1f : 10f; // the Diagnostics "Light" setting: every second
             Send(light.Message(her.Position, HerHeight * scale, ignore, choose != null && integration != null, sun,
                 cam, frame.Player?.Root, look, wantSummary));
             if (wantSummary)
             {
-                nextLightLog = Time.unscaledTime + 10f;
+                nextLightLog = Time.unscaledTime + every;
                 if (light.Summary != null && light.Summary != loggedLight)
                 {
                     log.LogInfo("her light here: " + light.Summary);

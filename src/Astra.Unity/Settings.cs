@@ -38,6 +38,7 @@ namespace Astra.Unity
 
         public ConfigEntry<bool> PictureAge;
         public ConfigEntry<bool> FollowLog;
+        public ConfigEntry<bool> LightLog;
 
         /// <summary>The player's value if they changed it from the foundation's default, else the
         /// integration's default when it set one, else the foundation's. <c>EqualityComparer&lt;T&gt;.Default</c>
@@ -91,6 +92,8 @@ namespace Astra.Unity
                     "Every 10 s while she is drawn, log how old her picture was when shown (game frames and ms since its camera was sent) and how far the camera had turned and moved since: what she lags or doubles by. For testers."),
                 FollowLog = c.Bind("Diagnostics", "Follow", false,
                     "Log what the stock follower decides: every 5 s her mode, your distance and pace; each stroll and why none was found. For testers."),
+                LightLog = c.Bind("Diagnostics", "Light", false,
+                    "Log what lights her every second (not every 10 s), with each lamp near her: its name, distance and how much of her it reaches. For testers."),
             };
         }
     }
