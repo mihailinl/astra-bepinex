@@ -480,8 +480,8 @@ namespace Astra.Unity
                     continue;
                 }
                 // With a path hint, only a spot with a whole way she walks (PathLaw.JudgeStroll): picked by sight
-                // alone, a spot often had none and the stroll ended short against what was between (R.E.P.O.,
-                // live check 2026-12-13). A few ways asked a pick at most: a mesh query is not free.
+                // alone, a spot often had none and the stroll ended short against what was between (R.E.P.O.).
+                // A few ways asked a pick at most: a mesh query is not free.
                 if (f.Paths != null && ++asks > StrollAsks) break;
                 if (paths.Stroll(f, her, ground.point, strollLegs) != StrollWay.Go)
                 {
@@ -489,7 +489,7 @@ namespace Astra.Unity
                     continue;
                 }
                 // A body the physics moves on the way (a cart, a crate): a game's path map leaves it out, and the
-                // stroll ended against it (R.E.P.O., live check 2026-12-14: a cart's wheels and its body).
+                // stroll ended against it (R.E.P.O.: a cart's wheels and its body).
                 if (MovingOnTheWay(f, strollLegs, out var body))
                 {
                     moving++;

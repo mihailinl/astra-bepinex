@@ -7,8 +7,8 @@ namespace Astra.Bridge
     /// Her way round a body the physics moves (a cart, a crate) that holds her up while she follows you:
     /// a step aside along it, then the way to you asked again; her puff only when the steps aside got her
     /// nowhere. A path map leaves such a body out, so the way she walks led straight into it, and she
-    /// was put near you in her puff after two seconds pressed against it (R.E.P.O., live check
-    /// 2026-12-14: "held up … against a cart's body", you 7 m away). Plain arithmetic with no Unity, so
+    /// was put near you in her puff after two seconds pressed against it (R.E.P.O.: "held up …
+    /// against a cart's body", you 7 m away). Plain arithmetic with no Unity, so
     /// the tests run it; the stock follower keeps one (<c>Astra.Unity.FollowBrain</c>).
     /// </summary>
     internal sealed class Detour

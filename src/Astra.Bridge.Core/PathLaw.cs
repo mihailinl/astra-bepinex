@@ -214,8 +214,8 @@ namespace Astra.Bridge
         /// <summary>
         /// Whether she strolls to a spot (<paramref name="sx"/>, <paramref name="sz"/>) in a game with a path
         /// hint, by the way it found from her (<paramref name="way"/>, empty for none; advanced here from her
-        /// place): only a spot with a whole way she walks. Picked by sight alone, a spot often had none (R.E.P.O.,
-        /// live check 2026-12-13: 62 strolls given up short, 13 times "no way, straight at it" on setting off,
+        /// place): only a spot with a whole way she walks. Picked by sight alone, a spot often had none (R.E.P.O.:
+        /// 62 strolls given up short, 13 times "no way, straight at it" on setting off,
         /// and she pressed into what was between).
         /// </summary>
         internal static StrollWay JudgeStroll(PathCursor way, float hx, float hy, float hz, float sx, float sz)
