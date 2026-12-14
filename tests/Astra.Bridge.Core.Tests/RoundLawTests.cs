@@ -138,20 +138,6 @@ public class RoundLawTests
     }
 
     [Fact]
-    public void A_cart_is_no_step_but_loot_on_the_floor_is()
-    {
-        var loot = new BodyBox(0, 0, 1, 0, 0.2f, 0.15f);
-        Assert.True(RoundLaw.Small(loot));
-        Assert.False(RoundLaw.Small(Cart));
-        // Up onto a cart's top from the truck's floor: no.
-        Assert.False(RoundLaw.StepsOnto(0.3f, RoundLaw.Small(Cart), standsOnIt: false));
-        // Onto loot, onto the deck she stands on, or where it is no higher: yes.
-        Assert.True(RoundLaw.StepsOnto(0.3f, RoundLaw.Small(loot), standsOnIt: false));
-        Assert.True(RoundLaw.StepsOnto(0.3f, RoundLaw.Small(Cart), standsOnIt: true));
-        Assert.True(RoundLaw.StepsOnto(0.02f, RoundLaw.Small(Cart), standsOnIt: false));
-    }
-
-    [Fact]
     public void Corners_put_in_ahead_are_walked_first_and_taken_out_again()
     {
         var p = new PathCursor();

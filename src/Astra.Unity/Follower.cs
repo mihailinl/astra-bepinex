@@ -121,16 +121,8 @@ namespace Astra.Unity
         // A teleport under way: vanishing in her puff, then how long until teleport_done.
         float vanishLeft, doneLeft;
         // Her way round walls and through doors, when the integration gave a path hint (PathSteer), and round a
-        // body the physics moves that stands on it (a cart: the path map leaves it out; BodyRound), which is no
-        // step for her either.
-        readonly BodyRound bodyRound;
-        readonly PathSteer paths;
-
-        internal FollowBrain()
-        {
-            bodyRound = new BodyRound { Radius = Radius, Height = Height, Feet = feet };
-            paths = new PathSteer(bodyRound);
-        }
+        // body the physics moves that stands on it (a cart: the path map leaves it out; BodyRound).
+        readonly PathSteer paths = new PathSteer(new BodyRound { Radius = Radius, Height = Height });
 
         public void Step(FrameContext f)
         {
@@ -275,16 +267,6 @@ namespace Astra.Unity
             gait.Step(want, dt);
             var horizontal = gait.Velocity;
             var moved = Slide(f, horizontal * dt);
-            // Not up onto a cart or a crate from the floor: it is no step (a cart's top at a truck's door was one, and
-            // she walked up onto it and over). It holds her up as a wall would: she goes round it, or steps aside, or
-            // is put past it in her puff.
-            if (moved.x * moved.x + moved.z * moved.z > 1e-8f
-                && !bodyRound.StepsOnto(f, her.Position, her.Position + moved, feet.OnGround ? feet.Ground.rigidbody : null, out var onto))
-            {
-                stoppedBy = onto;
-                stoppedNormal = -new Vector3(moved.x, 0, moved.z).normalized;
-                moved = Vector3.zero;
-            }
             // How far her step got her: after the colliders, before what she gives up on purpose below.
             headway.Add(dt, wantFlat, horizontal.x * dt, horizontal.z * dt, moved.x, moved.z);
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away).

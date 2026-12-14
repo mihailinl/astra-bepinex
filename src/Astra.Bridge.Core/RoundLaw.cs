@@ -99,26 +99,6 @@ namespace Astra.Bridge
         internal const float Largest = 3f;
         /// <summary>She keeps the side she goes round by unless the other way is this much shorter, metres.</summary>
         internal const float Stick = 0.75f;
-        /// <summary>A body that moves no wider than this in plan (its box's larger half size, metres) is a small
-        /// thing on the floor (loot, a can): she steps over it as over any low thing, and does not go round it
-        /// (no zigzag round every one). A wider one (a cart, a crate, a piano) is no step: she goes round it.</summary>
-        internal const float SmallBody = 0.35f;
-        /// <summary>A rise of more than this onto a body that moves is stepping up onto it, metres.</summary>
-        internal const float Rise = 0.05f;
-        /// <summary>Her look for a body that moves on the leg starts this far above her feet (a cart below her
-        /// step — at a truck's door, its top a step for her — is on her way too), metres.</summary>
-        internal const float Low = 0.05f;
-
-        /// <summary>A body that moves with this box is a small thing she steps over (<see cref="SmallBody"/>).</summary>
-        internal static bool Small(in BodyBox box) => Math.Max(box.Hx, box.Hz) <= SmallBody;
-
-        /// <summary>
-        /// May she step onto a body that moves, its top <paramref name="rise"/> above her feet? Yes onto a
-        /// small one, onto the one she stands on already (a ship's deck she walks about), and where it is no
-        /// higher than where she is; never up onto a wide one from other ground: at a truck's door a cart's top
-        /// was a step for her, she walked up onto it and over, and to the player she went through the cart.
-        /// </summary>
-        internal static bool StepsOnto(float rise, bool small, bool standsOnIt) => standsOnIt || small || rise <= Rise;
 
         /// <summary>The leg from (<paramref name="ax"/>, <paramref name="az"/>) to (<paramref name="bx"/>,
         /// <paramref name="bz"/>) passes through the box grown by <paramref name="grow"/> (its inside, not its
