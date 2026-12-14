@@ -74,9 +74,11 @@ namespace Astra.Sdk
             var feet = Feet ?? DefaultFeet;
             var flat = new Vector3(corner.x - from.x, 0, corner.z - from.z);
             float len = flat.magnitude;
+            // Looked for from just above her feet: a cart whose top is a step for her (at a truck's door) is on
+            // her way too, she does not step up onto it (StepsOnto). A small thing she steps over is not gone round.
             if (f == null || len < 0.05f || !Cast(f, feet, Radius, from, flat / len, len, moving: true, out var hit)
-                || hit.rigidbody == null || !Box(hit.rigidbody, from.y + feet.StepUp, from.y + Height, out var box)
-                || box.Hx > RoundLaw.Largest || box.Hz > RoundLaw.Largest)
+                || hit.rigidbody == null || !Box(hit.rigidbody, from.y + RoundLaw.Low, from.y + Height, out var box)
+                || RoundLaw.Small(box) || box.Hx > RoundLaw.Largest || box.Hz > RoundLaw.Largest)
             {
                 Forget();
                 return false;
@@ -112,6 +114,30 @@ namespace Astra.Sdk
         {
             lastBody = 0;
             Side = 0;
+        }
+
+        /// <summary>
+        /// May her step from <paramref name="from"/> (her feet) to <paramref name="to"/> take her up onto a body that
+        /// moves? Not up onto a wide one (a cart, a crate) from other ground: it is no step, she goes round it or is
+        /// held up by it. Small things on the floor she steps over, and on the body she stands on already (a ship's
+        /// deck) she walks about. <paramref name="standsOn"/>: what she stands on now (her footing's ground). False,
+        /// with <paramref name="onto"/> the body's collider, when the step would take her up onto it.
+        /// </summary>
+        public bool StepsOnto(FrameContext f, Vector3 from, Vector3 to, Rigidbody standsOn, out Collider onto)
+        {
+            onto = null;
+            var feet = Feet ?? DefaultFeet;
+            if (f == null || !f.SupportBelow(new Vector3(to.x, from.y + feet.StepUp, to.z), feet.StepUp + feet.StepDown, feet.Radius,
+                    out var ground, skipMovingBodies: false, stepUp: feet.StepUp))
+                return true;
+            var body = ground.rigidbody;
+            if (body == null || body.isKinematic) return true;
+            bool on = standsOn != null && standsOn.GetInstanceID() == body.GetInstanceID();
+            // The cheap tests first: the box is only looked at for a step up onto a body she is not on.
+            if (RoundLaw.StepsOnto(ground.point.y - from.y, small: false, on)) return true;
+            if (!Box(body, from.y + RoundLaw.Low, from.y + Height, out var box) || RoundLaw.Small(box)) return true;
+            onto = ground.collider;
+            return false;
         }
 
         /// <summary>The way's corners on the ground, every leg walkable with nothing in her capsule's way (the last
@@ -165,7 +191,7 @@ namespace Astra.Sdk
 
         bool Cast(FrameContext f, Footing feet, float r, Vector3 at, Vector3 dir, float len, bool moving, out RaycastHit hit)
         {
-            var p1 = at + Vector3.up * (feet.StepUp + r);
+            var p1 = at + Vector3.up * ((moving ? RoundLaw.Low : feet.StepUp) + r);
             var p2 = at + Vector3.up * Mathf.Max(feet.StepUp + r, Height - r);
             return moving ? f.CapsuleCastMoving(p1, p2, r, dir, len, out hit) : f.CapsuleCast(p1, p2, r, dir, len, out hit);
         }
