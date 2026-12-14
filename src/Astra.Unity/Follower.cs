@@ -120,8 +120,9 @@ namespace Astra.Unity
         Gait gait;
         // A teleport under way: vanishing in her puff, then how long until teleport_done.
         float vanishLeft, doneLeft;
-        // Her way round walls and through doors, when the integration gave a path hint (PathSteer).
-        readonly PathSteer paths = new PathSteer();
+        // Her way round walls and through doors, when the integration gave a path hint (PathSteer), and round a
+        // body the physics moves that stands on it (a cart: the path map leaves it out; BodyRound).
+        readonly PathSteer paths = new PathSteer(new BodyRound { Radius = Radius, Height = Height });
 
         public void Step(FrameContext f)
         {

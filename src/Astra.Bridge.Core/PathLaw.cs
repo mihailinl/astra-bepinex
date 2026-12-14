@@ -25,6 +25,8 @@ namespace Astra.Bridge
         internal const float Steepest = 1f;
 
         readonly List<float> xs = new List<float>(), ys = new List<float>(), zs = new List<float>();
+        // Which corners are put in for a while (her way round a body the physics moves: RoundLaw), not the hint's.
+        readonly List<bool> temporary = new List<bool>();
 
         /// <summary>The corner she heads for.</summary>
         internal int Index { get; private set; }
@@ -39,6 +41,7 @@ namespace Astra.Bridge
             xs.Clear();
             ys.Clear();
             zs.Clear();
+            temporary.Clear();
             Index = 0;
         }
 
@@ -47,6 +50,57 @@ namespace Astra.Bridge
             xs.Add(x);
             ys.Add(y);
             zs.Add(z);
+            temporary.Add(false);
+        }
+
+        /// <summary>The corner she heads for; false with none left.</summary>
+        internal bool Next(out float x, out float y, out float z)
+        {
+            x = y = z = 0;
+            if (Done) return false;
+            x = xs[Index];
+            y = ys[Index];
+            z = zs[Index];
+            return true;
+        }
+
+        /// <summary>A corner put in for a while just ahead of the one she heads for, after any put in so before
+        /// it: her way round a body the physics moves on the leg there (<see cref="RoundLaw"/>). The leg is
+        /// looked at again a few times a second: <see cref="Unround"/> takes these out first.</summary>
+        internal void Ahead(float x, float y, float z)
+        {
+            int at = Index;
+            while (at < xs.Count && temporary[at]) at++;
+            xs.Insert(at, x);
+            ys.Insert(at, y);
+            zs.Insert(at, z);
+            temporary.Insert(at, true);
+        }
+
+        /// <summary>Corners put in by <see cref="Ahead"/> are taken out, passed ones too: she heads for the
+        /// path's own corner she was going round to.</summary>
+        internal void Unround()
+        {
+            for (int i = xs.Count - 1; i >= 0; i--)
+            {
+                if (!temporary[i]) continue;
+                xs.RemoveAt(i);
+                ys.RemoveAt(i);
+                zs.RemoveAt(i);
+                temporary.RemoveAt(i);
+                if (i < Index) Index--;
+            }
+        }
+
+        /// <summary>A corner put in by <see cref="Ahead"/> is still ahead of her.</summary>
+        internal bool Rounding
+        {
+            get
+            {
+                for (int i = Index; i < xs.Count; i++)
+                    if (temporary[i]) return true;
+                return false;
+            }
         }
 
         /// <summary>From her place (<paramref name="hx"/>, <paramref name="hz"/>): past every corner she is

@@ -268,6 +268,26 @@ namespace Astra.Unity
             return Nearest(n, ignore, out nearest, movingOnly: true);
         }
 
+        /// <summary>A rigidbody's own colliders (on it and on its children, not on a child body of its own),
+        /// triggers left out, into <paramref name="into"/> (cleared first).</summary>
+        public static void BodyColliders(Rigidbody body, List<Collider> into)
+        {
+            into.Clear();
+            if (body == null) return;
+            int id = body.GetInstanceID();
+#if IL2CPP
+            if (!Exists<Collider>()) return;
+            foreach (var o in body.GetComponentsInChildren(Il2CppType.Of<Collider>(), false))
+            {
+                var c = o.TryCast<Collider>();
+                if (c != null && !c.isTrigger && c.attachedRigidbody != null && c.attachedRigidbody.GetInstanceID() == id) into.Add(c);
+            }
+#else
+            foreach (var c in body.GetComponentsInChildren<Collider>(false))
+                if (!c.isTrigger && c.attachedRigidbody != null && c.attachedRigidbody.GetInstanceID() == id) into.Add(c);
+#endif
+        }
+
         static bool Nearest(int n, HashSet<int> ignore, out RaycastHit nearest, bool movingOnly = false)
         {
             nearest = default;
