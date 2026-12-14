@@ -73,6 +73,48 @@ public class PathLawTests
     }
 
     [Fact]
+    public void A_brain_walking_a_right_angle_by_the_corner_after_keeps_to_the_path()
+    {
+        // Read from three points, the cap is the follower's own.
+        float right = (float)(Math.PI / 2);
+        Assert.Equal(PathLaw.CornerCap(2.5f, 2f, right), PathLaw.CornerPace(2.5f, 0, 0, 2, 0, 2, 5), 4);
+        Assert.True(PathLaw.CornerPace(2.5f, 0, 0, 2, 0, 4, 0) >= PathLaw.CornerTop - 1e-3f, "straight on is no turn");
+        // Walked by her gait at 3 a second, round (4, 0) onto (4, 4); the corner counts as passed within
+        // 0.4. At full pace her arc swung her a metre off the path; slowed by the cap, she keeps to it.
+        Assert.True(Wide(capped: false) > 0.6f, $"the uncapped walk swung only {Wide(false)} off");
+        Assert.True(Wide(capped: true) < 0.3f, $"slowed into the turn she still swung {Wide(true)} off");
+    }
+
+    // How far off the path (0, 0)-(4, 0)-(4, 4) she gets walking it at 3 a second by her gait.
+    static float Wide(bool capped)
+    {
+        float x = 0, z = 0, heading = 0, speed = 0, change = 0, wide = 0;
+        const float dt = 1f / 60, pace = 3f;
+        bool past = false;
+        for (int i = 0; i < 60 * 10 && z < 3.5f; i++)
+        {
+            if (!past && (Math.Abs(4 - x) < 0.4f && Math.Abs(z) < 0.4f || x >= 4)) past = true;
+            float tx = 4, tz = past ? 4 : 0;
+            float dx = tx - x, dz = tz - z, d = (float)Math.Sqrt(dx * dx + dz * dz);
+            float v = !past && capped ? Math.Min(pace, PathLaw.CornerPace(speed, x, z, 4, 0, 4, 4)) : pace;
+            GaitLaw.Step(ref heading, ref speed, ref change, dx / d * v, dz / d * v, dt);
+            x += (float)Math.Cos(heading) * speed * dt;
+            z += (float)Math.Sin(heading) * speed * dt;
+            wide = Math.Max(wide, Math.Min(Off(x, z, 0, 0, 4, 0), Off(x, z, 4, 0, 4, 4)));
+        }
+        return wide;
+    }
+
+    // From (px, pz) to the segment (ax, az)-(bx, bz).
+    static float Off(float px, float pz, float ax, float az, float bx, float bz)
+    {
+        float ux = bx - ax, uz = bz - az;
+        float t = Math.Max(0, Math.Min(1, ((px - ax) * ux + (pz - az) * uz) / (ux * ux + uz * uz)));
+        float qx = ax + t * ux - px, qz = az + t * uz - pz;
+        return (float)Math.Sqrt(qx * qx + qz * qz);
+    }
+
+    [Fact]
     public void A_corner_she_swung_past_on_her_arc_is_passed_not_walked_back_to()
     {
         var p = Path(0, 0, 0, 4, 0, 0, 4, 0, 4);

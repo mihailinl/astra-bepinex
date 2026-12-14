@@ -89,12 +89,7 @@ namespace Astra.Bridge
         internal float TurnAt(float hx, float hz)
         {
             if (Index >= xs.Count - 1) return 0;
-            float ax = xs[Index] - hx, az = zs[Index] - hz;
-            float bx = xs[Index + 1] - xs[Index], bz = zs[Index + 1] - zs[Index];
-            float la = (float)Math.Sqrt(ax * ax + az * az), lb = (float)Math.Sqrt(bx * bx + bz * bz);
-            if (la < 1e-4f || lb < 1e-4f) return 0;
-            float cos = (ax * bx + az * bz) / (la * lb);
-            return (float)Math.Acos(cos < -1 ? -1 : cos > 1 ? 1 : cos);
+            return PathLaw.Turn(xs[Index] - hx, zs[Index] - hz, xs[Index + 1] - xs[Index], zs[Index + 1] - zs[Index]);
         }
 
         /// <summary>How far she still walks along it from (<paramref name="hx"/>, <paramref name="hz"/>),
@@ -240,6 +235,29 @@ namespace Astra.Bridge
         {
             float a = GaitLaw.ArriveSpeed(speed, distance), c = CornerSpeed(turn);
             return (float)Math.Sqrt(a * a + c * c);
+        }
+
+        /// <summary>
+        /// <see cref="CornerCap"/> for a walk from (<paramref name="hx"/>, <paramref name="hz"/>) at
+        /// <paramref name="speed"/> toward the corner (<paramref name="cx"/>, <paramref name="cz"/>) she walks
+        /// on past, to (<paramref name="nx"/>, <paramref name="nz"/>): the distance and the turn read from
+        /// the three points (<c>Astra.Sdk.Gait.CornerPace</c>, for a brain's own walk along a path).
+        /// </summary>
+        internal static float CornerPace(float speed, float hx, float hz, float cx, float cz, float nx, float nz)
+        {
+            float ax = cx - hx, az = cz - hz;
+            return CornerCap(speed, (float)Math.Sqrt(ax * ax + az * az), Turn(ax, az, nx - cx, nz - cz));
+        }
+
+        /// <summary>The turn, radians (0 straight on, π back), from the way (<paramref name="ax"/>,
+        /// <paramref name="az"/>) onto the way (<paramref name="bx"/>, <paramref name="bz"/>); 0 when either
+        /// is next to nothing long.</summary>
+        internal static float Turn(float ax, float az, float bx, float bz)
+        {
+            float la = (float)Math.Sqrt(ax * ax + az * az), lb = (float)Math.Sqrt(bx * bx + bz * bz);
+            if (la < 1e-4f || lb < 1e-4f) return 0;
+            float cos = (ax * bx + az * bz) / (la * lb);
+            return (float)Math.Acos(cos < -1 ? -1 : cos > 1 ? 1 : cos);
         }
 
         /// <summary>The fastest she takes a turn of <paramref name="turn"/> radians: CornerTop straight on,

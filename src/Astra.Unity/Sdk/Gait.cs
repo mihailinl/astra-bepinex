@@ -12,8 +12,10 @@ namespace Astra.Sdk
     /// so she moves the same everywhere instead of keeping a speed from her first step.
     /// <code>
     /// Gait gait = Gait.Standing(f.Her.Facing);
-    /// // every frame, toward the next corner of the path (stopping only at its last):
-    /// var step = gait.Walk(f.Her.Position, corner, 2.5f, f.DeltaTime, stopThere: isLast);
+    /// // every frame, toward the next corner of the path: past a corner slowed into its turn, at the last a stop
+    /// var step = isLast
+    ///     ? gait.Walk(f.Her.Position, corner, 2.5f, f.DeltaTime)
+    ///     : gait.Walk(f.Her.Position, corner, cornerAfter, 2.5f, f.DeltaTime);
     /// f.Her.Position += step;   // or slide it along the game's colliders first
     /// if (gait.Speed > 0.05f)
     ///     f.Her.Facing = Vector3.RotateTowards(f.Her.Facing, gait.Direction, 4.7f * f.DeltaTime, 0f);
@@ -23,8 +25,8 @@ namespace Astra.Sdk
     /// </summary>
     public struct Gait
     {
-        /// <summary>Within this of a stop <see cref="Walk"/> wants her standing; her gait brings her to
-        /// a halt a few centimetres on.</summary>
+        /// <summary>Within this of a stop <see cref="Walk(Vector3, Vector3, float, float, bool)"/> wants her
+        /// standing; her gait brings her to a halt a few centimetres on.</summary>
         public const float ArrivedWithin = 0.3f;
 
         /// <summary>Where she is going: radians from +x toward +z.</summary>
@@ -53,8 +55,10 @@ namespace Astra.Sdk
 
         /// <summary>One frame of a walk from <paramref name="from"/> toward <paramref name="to"/> at
         /// <paramref name="pace"/> (units per second), slowing into a stop there when
-        /// <paramref name="stopThere"/> (false for a path's corner she walks on past). Returns her step,
-        /// horizontal: add it to her position, or slide it along the game's colliders first.</summary>
+        /// <paramref name="stopThere"/>. Returns her step, horizontal: add it to her position, or slide it
+        /// along the game's colliders first. For a path's corner she walks on past, give the corner after
+        /// it (<see cref="Walk(Vector3, Vector3, Vector3, float, float)"/>): with stopThere false and no
+        /// more, she takes its turn at full pace.</summary>
         public Vector3 Walk(Vector3 from, Vector3 to, float pace, float dt, bool stopThere = true)
         {
             var way = new Vector3(to.x - from.x, 0, to.z - from.z);
@@ -67,6 +71,22 @@ namespace Astra.Sdk
             Step(want, dt);
             return Velocity * dt;
         }
+
+        /// <summary>One frame of a walk from <paramref name="from"/> toward a path's
+        /// <paramref name="corner"/> she walks on past, to <paramref name="next"/>: at
+        /// <paramref name="pace"/>, but no faster than <see cref="CornerPace"/>, so she slows into its turn
+        /// as the stock follower does. For the path's last corner,
+        /// <see cref="Walk(Vector3, Vector3, float, float, bool)"/> stops there.</summary>
+        public Vector3 Walk(Vector3 from, Vector3 corner, Vector3 next, float pace, float dt) =>
+            Walk(from, corner, Mathf.Min(pace, CornerPace(from, corner, next)), dt, stopThere: false);
+
+        /// <summary>The fastest she walks from <paramref name="from"/> toward a path's
+        /// <paramref name="corner"/> she walks on past, to <paramref name="next"/>: slowing as her gait
+        /// does, she takes its turn at about a walk for a right angle (0.5 units/s turning back, 3 straight
+        /// on), the stock follower's own cap. At speed her gait turns in an arc v²/4 wide: walked at full
+        /// pace, a right angle swings her about a metre off the path, into a door's jamb.</summary>
+        public float CornerPace(Vector3 from, Vector3 corner, Vector3 next) =>
+            PathLaw.CornerPace(Speed, from.x, from.z, corner.x, corner.z, next.x, next.z);
 
         /// <summary>The speed at which she slows into a stop <paramref name="left"/> units on, begun her
         /// gait's own lag earlier: cap the speed you want at it (plus a little) to walk up to a spot

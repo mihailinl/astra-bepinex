@@ -296,12 +296,19 @@ her first step reads as a teleport at a walking pace.
 
 ```csharp
 Gait gait = Gait.Standing(f.Her.Facing);   // when the walk starts
-// every frame, toward the next corner of the path (stopping only at its last):
-var step = gait.Walk(f.Her.Position, corner, 2.5f, f.DeltaTime, stopThere: isLast);
+// every frame, toward the next corner of the path: past a corner slowed into its turn, at the last a stop
+var step = isLast
+    ? gait.Walk(f.Her.Position, corner, 2.5f, f.DeltaTime)
+    : gait.Walk(f.Her.Position, corner, cornerAfter, 2.5f, f.DeltaTime);
 f.Her.Position += step;                    // or slide it along the game's colliders first
 if (gait.Speed > 0.05f)
     f.Her.Facing = Vector3.RotateTowards(f.Her.Facing, gait.Direction, 4.7f * f.DeltaTime, 0f);
 ```
+
+Give the corner after the one she heads for. At speed her gait turns in an arc v²/4 wide, so a
+right angle at full pace swings her about a metre off the path, into a door's jamb or over the edge
+of a stair. With the corner after, she slows into the turn as the stock follower does: about a walk
+at a right angle (`CornerPace(from, corner, next)` is that speed, for a brain that calls `Step`).
 
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the
