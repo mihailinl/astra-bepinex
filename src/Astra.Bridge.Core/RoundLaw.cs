@@ -64,6 +64,46 @@ namespace Astra.Bridge
         }
     }
 
+    /// <summary>
+    /// What is said in the log of her way round a body that moves (<c>[Diagnostics] Follow</c>), the leg looked at
+    /// a few times a second: each thing once until her way is clear again or she sets off on a new way. Standing
+    /// behind a cart in a truck's aisle, "no way round" came one or two times a second, the flag that it was said
+    /// put back whenever a look found her against the cart's box.
+    /// </summary>
+    internal sealed class RoundNotes
+    {
+        internal enum Say { Nothing, Round, NoWay, Clear }
+
+        bool round, noWay;
+
+        /// <summary>One look at the leg: <paramref name="found"/> a way round was given; <paramref name="noFreeWay"/>
+        /// a body stood on it and no way round it was free; <paramref name="body"/> a body that moves stood on it at
+        /// all (she against it, a way given or not). What to say now.</summary>
+        internal Say Next(bool found, bool noFreeWay, bool body)
+        {
+            if (found)
+            {
+                if (round) return Say.Nothing;
+                round = true;
+                return Say.Round;
+            }
+            if (noFreeWay)
+            {
+                if (noWay) return Say.Nothing;
+                noWay = true;
+                return Say.NoWay;
+            }
+            // Against it, or the cast met it but there is nothing to go round: no new thing to say.
+            if (body) return Say.Nothing;
+            bool said = round || noWay;
+            round = noWay = false;
+            return said ? Say.Clear : Say.Nothing;
+        }
+
+        /// <summary>A new way: everything may be said again.</summary>
+        internal void Reset() => round = noWay = false;
+    }
+
     /// <summary>What <see cref="RoundLaw.Ways"/> found.</summary>
     internal enum Round
     {

@@ -27,7 +27,7 @@ namespace Astra.Unity
         readonly List<Vector3> roundCorners = new List<Vector3>();
         float roundIn;
         int roundAt = -1;
-        bool rounding, noWaySaid;
+        readonly RoundNotes roundNotes = new RoundNotes();
 
         /// <param name="round">How she goes round a body that moves on her way (her capsule and her feet); null:
         /// she does not, and walks into it as the path leads.</param>
@@ -56,7 +56,7 @@ namespace Astra.Unity
             round?.Reset();
             roundIn = 0;
             roundAt = -1;
-            rounding = noWaySaid = false;
+            roundNotes.Reset();
         }
 
         /// <summary>
@@ -151,23 +151,22 @@ namespace Astra.Unity
         void RoundAhead(FrameContext f, Vector3 her, Action<string> note)
         {
             cursor.Unround();
-            if (cursor.Next(out float x, out float y, out float z) && round.Way(f, her, new Vector3(x, y, z), roundCorners))
-            {
+            bool asked = cursor.Next(out float x, out float y, out float z);
+            bool found = asked && round.Way(f, her, new Vector3(x, y, z), roundCorners);
+            if (found)
                 foreach (var c in roundCorners) cursor.Ahead(c.x, c.y, c.z);
-                if (!rounding && note != null)
-                    note($"round: '{round.Body?.name}' that moves is on her way; {roundCorners.Count} corners round it by her {(round.Side > 0 ? "left" : "right")}");
-                rounding = true;
-                noWaySaid = false;
-                return;
-            }
-            if (!round.NoWay) noWaySaid = false;
-            else if (!noWaySaid)
+            switch (roundNotes.Next(found, asked && round.NoWay, asked && round.Body != null))
             {
-                noWaySaid = true;
-                note?.Invoke($"round: '{round.Body?.name}' that moves is on her way and no way round it is free; straight on");
+                case RoundNotes.Say.Round:
+                    note?.Invoke($"round: '{round.Body?.name}' that moves is on her way; {roundCorners.Count} corners round it by her {(round.Side > 0 ? "left" : "right")}");
+                    break;
+                case RoundNotes.Say.NoWay:
+                    note?.Invoke($"round: '{round.Body?.name}' that moves is on her way and no way round it is free; straight on");
+                    break;
+                case RoundNotes.Say.Clear:
+                    note?.Invoke("round: her way is clear again");
+                    break;
             }
-            if (rounding && !round.NoWay) note?.Invoke("round: her way is clear again");
-            rounding = false;
         }
 
         void Refresh(FrameContext f, Vector3 her, Vector3 goal, Action<string> note)

@@ -138,6 +138,29 @@ public class RoundLawTests
     }
 
     [Fact]
+    public void No_way_round_is_said_once_while_she_stands_behind_the_cart()
+    {
+        var n = new RoundNotes();
+        // Behind a cart in a truck's aisle: no free way, then against its box, again and again.
+        Assert.Equal(RoundNotes.Say.NoWay, n.Next(found: false, noFreeWay: true, body: true));
+        for (int i = 0; i < 20; i++)
+        {
+            Assert.Equal(RoundNotes.Say.Nothing, n.Next(found: false, noFreeWay: false, body: true));
+            Assert.Equal(RoundNotes.Say.Nothing, n.Next(found: false, noFreeWay: true, body: true));
+        }
+        // A way round turns up: said once, then the way is clear and that is said.
+        Assert.Equal(RoundNotes.Say.Round, n.Next(found: true, noFreeWay: false, body: true));
+        Assert.Equal(RoundNotes.Say.Nothing, n.Next(found: true, noFreeWay: false, body: true));
+        Assert.Equal(RoundNotes.Say.Clear, n.Next(found: false, noFreeWay: false, body: false));
+        Assert.Equal(RoundNotes.Say.Nothing, n.Next(found: false, noFreeWay: false, body: false));
+        // Held up again after it: said again.
+        Assert.Equal(RoundNotes.Say.NoWay, n.Next(found: false, noFreeWay: true, body: true));
+        // A new way (she stepped aside, set off anew): may be said again at once.
+        n.Reset();
+        Assert.Equal(RoundNotes.Say.NoWay, n.Next(found: false, noFreeWay: true, body: true));
+    }
+
+    [Fact]
     public void Corners_put_in_ahead_are_walked_first_and_taken_out_again()
     {
         var p = new PathCursor();
