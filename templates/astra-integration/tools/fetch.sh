@@ -21,9 +21,9 @@ RUNNER=astra-gi-il2cpp.zip
 # release   Astra.Unity.Sdk.<release>.nupkg                                    the runner zip
 case "$VERSION" in
 #if (mono)
-  0.10.0) SDK_SHA256=c4f157823f04fa7dc17a2ab1c6f0849c808fa94973cf35f203a6fde11350c0f6; RUNNER_SHA256=c7ea81f88663cdce701f42220e045e773e6e8c8b9c30ab3563b05ecd19bd39f1 ;;
+  0.11.0) SDK_SHA256=6be3e2f75aa600ed1067f106fdf2ef130deb2c23d7de432274835b2333623100; RUNNER_SHA256=0c2a6c85dab28cfb4425e6a31d5d01436ee0993b3910b360d4f56058799b004c ;;
 #else
-  0.10.0) SDK_SHA256=c4f157823f04fa7dc17a2ab1c6f0849c808fa94973cf35f203a6fde11350c0f6; RUNNER_SHA256=dfd2f45e438d11435a7aa386f2a93901adeea161bf756a62b763c5eb59870847 ;;
+  0.11.0) SDK_SHA256=6be3e2f75aa600ed1067f106fdf2ef130deb2c23d7de432274835b2333623100; RUNNER_SHA256=e182f4bd9f1838257b4387f5e2d28ddb6605692df96ae5f21911ccaf460c8c1d ;;
 #endif
   *) echo "fetch.sh: no digests for Astra '$VERSION' (AstraVersion in AstraIntegration.csproj): add its line to this script's table" >&2; exit 1 ;;
 esac
