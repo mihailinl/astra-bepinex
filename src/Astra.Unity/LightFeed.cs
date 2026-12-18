@@ -83,6 +83,17 @@ namespace Astra.Unity
         /// one = use <c>RenderSettings.ambientProbe</c>.</summary>
         public Func<Vector3[], Color[]> PipelineAmbient { get; set; }
 
+        /// <summary>The game's own ambient (its integration's <c>UseAmbient</c>) toward the given directions,
+        /// linear: null for "the scene's now". Unset (no integration gave one), the scene's is read exactly as
+        /// before (<see cref="AmbientLaw.Pick"/>).</summary>
+        public Func<Vector3[], Color[]> GameAmbient { get; set; }
+
+        // The two readers AmbientLaw.Pick chooses between, made once (no allocation per message), and the
+        // point the scene's is read at.
+        Func<Color[]> readGame, readScene;
+        Vector3 ambientAt;
+        bool ambientFromGame;
+
         /// <summary>Said once, when the game's build has no light probe type at all (<see cref="Sh"/>).</summary>
         public Action<string> Note { get; set; }
 
@@ -241,7 +252,7 @@ namespace Astra.Unity
                 foreach (var l in lamps) if (l.Held) held++;
                 Summary = $"sun {(s.HasValue ? $"{s.Value.Intensity:0.##} × visible {s.Value.Visible:0.##}{sunNote}" : "none")}" +
                           (suns.Count > 0 ? $", +{suns.Count} sun{(suns.Count == 1 ? "" : "s")}" + (Detail && sunNotes.Count > 0 ? $" ({string.Join("; ", sunNotes)})" : "") : "") +
-                          $", ambient {(r + g + b) / 3:0.####} ({ambientSrc}" +
+                          $", ambient {(r + g + b) / 3:0.####} ({(ambientFromGame ? "the game's" : ambientSrc)}" +
                           (ambientSrc != "local" ? $", open {openShare:0.##}" : "") + ")" +
                           $", {lamps.Count} lamp(s) of {candidates.Count}" +
                           (held > 0 ? $" ({held} held)" : "") +
@@ -557,6 +568,30 @@ namespace Astra.Unity
         /// cube reads all zero.</summary>
         void Ambient(Vector3 at)
         {
+            // The game's ambient when its integration gives one now; else the scene's, read as always.
+            ambientAt = at;
+            readGame ??= () => GameAmbient?.Invoke(probeDirections);
+            readScene ??= () => SceneAmbient(ambientAt);
+            Color[] c = AmbientLaw.Pick(GameAmbient != null ? readGame : null, readScene, out ambientFromGame);
+            if (ambientFromGame) ambientSrc = "global"; // one value the game gives for where she is
+            float scale = (Physical ? Exposure : 1f) * PostExposure;
+            Vec3 Face(int i) => new Vec3(Fine(Mathf.Max(0, c[i].r) * scale), Fine(Mathf.Max(0, c[i].g) * scale), Fine(Mathf.Max(0, c[i].b) * scale));
+            cube[0] = Face(0);
+            cube[1] = Face(1);
+            cube[2] = Face(2);
+            cube[3] = Face(3);
+            cube[4] = Face(5); // the bridge's +Z is Unity's −Z
+            cube[5] = Face(4);
+            // A physical pipeline's sky probe that answered with nothing (HDRP with no sky, Lethal
+            // Company) is no reading, not a black sky: the engine estimates one from the sun. A game's
+            // own dark ambient is its night, and travels as it is.
+            if (Physical && ambientSrc == "global" && !ambientFromGame && Dark(cube)) ambientSrc = "none";
+        }
+
+        /// <summary>The scene's ambient at <paramref name="at"/>, toward <see cref="probeDirections"/>, and
+        /// where it came from (<see cref="ambientSrc"/>): never null (all zero when there is none).</summary>
+        Color[] SceneAmbient(Vector3 at)
+        {
             // Each read is its own guarded call (Sh's methods never inline): a build that removed only
             // the light-probe query keeps the scene's ambient probe, and one without either keeps its
             // ambient colours.
@@ -594,17 +629,24 @@ namespace Astra.Unity
                 ambientSrc = "none";
                 c = new Color[probeDirections.Length];
             }
-            float scale = (Physical ? Exposure : 1f) * PostExposure;
-            Vec3 Face(int i) => new Vec3(Fine(Mathf.Max(0, c[i].r) * scale), Fine(Mathf.Max(0, c[i].g) * scale), Fine(Mathf.Max(0, c[i].b) * scale));
-            cube[0] = Face(0);
-            cube[1] = Face(1);
-            cube[2] = Face(2);
-            cube[3] = Face(3);
-            cube[4] = Face(5); // the bridge's +Z is Unity's −Z
-            cube[5] = Face(4);
-            // A physical pipeline's sky probe that answered with nothing (HDRP with no sky, Lethal
-            // Company) is no reading, not a black sky: the engine estimates one from the sun.
-            if (Physical && ambientSrc == "global" && Dark(cube)) ambientSrc = "none";
+            return c;
+        }
+
+        /// <summary>A game's Trilight toward <paramref name="directions"/> (<see cref="AmbientLaw.Band"/>):
+        /// the sky's colour on what faces up, the equator's sideways, the ground's down. Refused (as the
+        /// integration's fault) when a colour is not finite.</summary>
+        internal static Color[] Trilight(Color sky, Color equator, Color ground, Vector3[] directions)
+        {
+            var bands = new[] { Checked(sky), Checked(equator), Checked(ground) };
+            var faces = new Color[directions.Length];
+            for (int i = 0; i < faces.Length; i++) faces[i] = bands[AmbientLaw.Band(directions[i].y)];
+            return faces;
+        }
+
+        static Color Checked(Color c)
+        {
+            var v = AmbientLaw.Checked(c.r, c.g, c.b);
+            return new Color((float)v.X, (float)v.Y, (float)v.Z);
         }
 
         /// <summary>

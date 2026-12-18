@@ -44,6 +44,7 @@ Write an integration when the game needs knowledge only code can have:
 | A game event deserves a gesture. | `Cues` |
 | She should show up in mirrors or in-game cameras. | `AlsoDrawInto` (URP games only, for now) |
 | The game's light is unusual (its own day cycle, darker than most). | `UseSun`, `UseLook` |
+| The world darkens at night but she does not (the game's shaders light it with sky colours of their own). | `UseAmbient` |
 
 An integration is the wrong place for rendering problems that a whole kind of game shares (walls,
 particles, a pipeline). Those are foundation fixes: see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
@@ -435,10 +436,17 @@ camera's picture reprojected into that view, so a camera looking roughly where t
 her right. URP games only, for now. Content Warning's integration uses it for the video camera and
 mirrors.
 
-### Light: `UseSun`, `UseLook` and `IgnoreLights`
+### Light: `UseSun`, `UseAmbient`, `UseLook` and `IgnoreLights`
 
 - `UseSun(Func<Light>)`: the light that is this game's sun (null: no sun now). The default is the
   scene's sun, else its brightest directional light.
+- `UseAmbient(Func<AmbientLight?>)`: the game's own ambient as a Trilight: `Sky` lights what faces up,
+  `Equator` what faces sideways, `Ground` what faces down. Give linear colours (`Color.linear` of one read
+  in gamma), scaled as the game lights its own characters. Return null for "the scene's now" (a menu, a
+  level without the game's sky). Use it for a game whose world darkens at night through shaders that read
+  sky colours of their own, while the scene's ambient (`RenderSettings`) stays as bright as by day: read
+  from the scene, she glows in its dark (PEAK). Unset, her ambient is the scene's, read exactly as before.
+  With `[Diagnostics] Light` on, the light line says `(the game's` where her ambient came from your answer.
 - `UseLook(floor, ceiling = 1.40f)`: the band her light is held in. Lower the floor for a game whose
   dark is darker than most (Lethal Company uses `UseLook(floor: 0.05f)`). The floor is bounded to 0.01–0.40
   (an older engine holds it at 0.05 itself) and the ceiling to 0.8–2.0. Set it only after looking at her in

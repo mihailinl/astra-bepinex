@@ -62,6 +62,7 @@ working reference, with every type and member and a whole example, is
 | `DeclareParam`: the facts it sends, by name and type | `speed`, `airborne` | each parameter `OnFrame` sends: said in the hello (`hello.params`) so Astra shows the player what this game sends |
 | `Cues`: animation by name | none | `Play("wave")` on a game event, `Trigger("music_fast")` |
 | `UseSun`: her sun | the scene's sun, else its brightest directional light | a game with its own day cycle or lights |
+| `UseAmbient`: her ambient, as a Trilight (sky, equator, ground; linear) | the scene's: its light probes, else its ambient probe, else its ambient colours | a game whose shaders darken its world with sky colours of their own while the scene's ambient stays bright (PEAK at night) |
 | `UseLook`: the band her light is held in | the engine's (floor 0.20, ceiling 1.40) | a game darker or brighter than most (Lethal Company: floor 0.05) |
 | `IgnoreLights`: lights that must not light her | every point and spot light near her may | a light the game keeps for the player's own eyes, not a lamp of its world (Lethal Company: the player's night vision) |
 | `Defaults` → `IntegrationDefaults` | the foundation's | scale or `MatchPlayerHeight`, distances, ground layers, depth bias |

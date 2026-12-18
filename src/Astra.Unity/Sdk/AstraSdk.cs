@@ -102,6 +102,7 @@ namespace Astra.Sdk
         internal IPathHint PathHint;
         internal IDoorHint DoorHint;
         internal Func<Light> Sun;
+        internal Func<AmbientLight?> Ambient;
         internal float? LookFloor, LookCeiling, LookSlope;
         internal Func<Light, bool> LightsIgnored;
         internal readonly List<Action<FrameContext>> FrameHandlers = new List<Action<FrameContext>>();
@@ -216,6 +217,23 @@ namespace Astra.Sdk
         }
 
         /// <summary>
+        /// This game's ambient: the light that reaches her from all around, given as a Trilight. The sky's
+        /// colour lights what faces up, the equator's what faces sideways, the ground's what faces down. Use it
+        /// for a game that darkens its world by its own means (its shaders read sky colours of its own) while
+        /// its scene's ambient stays as bright at night as by day: read from the scene, she glows in its dark.
+        /// Called once per light message. Return null for "the scene's own now" (a menu, a level without the
+        /// game's sky). Unset, her ambient is the scene's, read exactly as before. The colours are LINEAR, as
+        /// the light reaches her (<c>Color.linear</c> of a colour read in gamma), scaled as the game lights its
+        /// own characters. A throw, or a colour that is not finite, switches the integration off, as any of its
+        /// callbacks.
+        /// </summary>
+        public GameIntegration UseAmbient(Func<AmbientLight?> ambient)
+        {
+            Ambient = ambient;
+            return this;
+        }
+
+        /// <summary>
         /// This game's taste for her light: the band the engine holds it in — how dim she gets where
         /// the game's light says darkness (<paramref name="floor"/>, the engine's default 0.20) and
         /// the brightest she approaches (<paramref name="ceiling"/>, default 1.40), as multiples of
@@ -292,6 +310,25 @@ namespace Astra.Sdk
                 AstraSdk.Warn?.Invoke($"integration '{Id}' declared the parameter '{name}' after Astra was told this game's parameters: "
                     + "Astra hears of it only when it next connects, and keeps the shorter list until then. Declare every parameter where you register.");
             return this;
+        }
+    }
+
+    /// <summary>A game's ambient as Unity's Trilight gives it (<see cref="GameIntegration.UseAmbient"/>):
+    /// linear colours from above, from around and from below her.</summary>
+    public struct AmbientLight
+    {
+        /// <summary>From above: what lights a surface facing up.</summary>
+        public Color Sky;
+        /// <summary>From around: what lights a surface facing sideways.</summary>
+        public Color Equator;
+        /// <summary>From below: what lights a surface facing down.</summary>
+        public Color Ground;
+
+        public AmbientLight(Color sky, Color equator, Color ground)
+        {
+            Sky = sky;
+            Equator = equator;
+            Ground = ground;
         }
     }
 

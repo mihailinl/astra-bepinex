@@ -29,6 +29,11 @@ namespace Astra.Unity
             // The integration's lights that must not light her, under ITS guard like its sun.
             var ignored = integration?.LightsIgnored;
             light.Ignored = ignored != null ? l => Guarded("lights ignored", () => ignored(l), () => false) : (Func<Light, bool>)null;
+            // The integration's ambient, under ITS guard like its sun. Unset, the scene's is read as always.
+            var ambient = integration?.Ambient;
+            light.GameAmbient = ambient != null
+                ? directions => Guarded("ambient", () => ambient() is AmbientLight a ? LightFeed.Trilight(a.Sky, a.Equator, a.Ground, directions) : null, () => null)
+                : (Func<Vector3[], Color[]>)null;
             light.Detail = settings.LightLog.Value;
             light.Physical = hdrp;
             if (hdrp)
