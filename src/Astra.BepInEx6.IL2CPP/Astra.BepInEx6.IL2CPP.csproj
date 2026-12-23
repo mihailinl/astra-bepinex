@@ -41,6 +41,13 @@
     <AstraStripped>$(AstraStripped) RenderPipelineManager's camera events (it never draws her in a URP or HDRP game);</AstraStripped>
     <DefineConstants>$(DefineConstants);ASTRA_NO_SRP_EVENTS</DefineConstants>
   </PropertyGroup>
+  <!-- The events are there and what subscribes to them (add_/remove_) is not: a game that never uses an
+       event keeps only its field (Shadows of Doubt, Unity 2021.3 HDRP). The accessor routes compile as
+       stubs, and the plugin subscribes through the fields, as it does at run time in such a game. -->
+  <PropertyGroup Condition="Exists('$(AstraInteropCore)') And !$(DefineConstants.Contains('ASTRA_NO_SRP_EVENTS')) And ('$([System.IO.File]::ReadAllText($(AstraInteropCore)).Contains(`add_beginCameraRendering`))' == 'False' Or '$([System.IO.File]::ReadAllText($(AstraInteropCore)).Contains(`remove_beginCameraRendering`))' == 'False' Or '$([System.IO.File]::ReadAllText($(AstraInteropCore)).Contains(`add_endCameraRendering`))' == 'False' Or '$([System.IO.File]::ReadAllText($(AstraInteropCore)).Contains(`remove_endCameraRendering`))' == 'False' Or '$([System.IO.File]::ReadAllText($(AstraInteropCore)).Contains(`add_endContextRendering`))' == 'False' Or '$([System.IO.File]::ReadAllText($(AstraInteropCore)).Contains(`remove_endContextRendering`))' == 'False')">
+    <AstraStripped>$(AstraStripped) what subscribes to RenderPipelineManager's camera events (it goes through their fields);</AstraStripped>
+    <DefineConstants>$(DefineConstants);ASTRA_NO_SRP_ACCESSORS</DefineConstants>
+  </PropertyGroup>
   <!-- What a capture reads of the player's rig (PoseRig.Find): without any of it the plugin builds with
        PoseRig.Find as a stub that fails the way a member stripped at run time does, so capturing goes
        off in every game and nothing else does. -->

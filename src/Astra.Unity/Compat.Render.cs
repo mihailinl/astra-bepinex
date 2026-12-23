@@ -165,6 +165,17 @@ namespace Astra.Unity
         static void EndByField(CameraHandler d, bool on) => throw NoSrpEvents();
         static void ContextEndByField(ContextHandler d, bool on) => throw NoSrpEvents();
 #else
+#if ASTRA_NO_SRP_ACCESSORS
+        // Compiled against an interop that kept the events' fields and lost their accessors (the csproj
+        // detects it and warns): the accessor routes fail as the stripped members do at run time, and
+        // Subscribe takes the fields.
+        static MissingMethodException NoSrpAccessors() => new MissingMethodException(
+            "this foundation was compiled against an interop without the accessors of RenderPipelineManager's camera events");
+
+        static void BeginByAccessor(CameraHandler d, bool on) => throw NoSrpAccessors();
+        static void EndByAccessor(CameraHandler d, bool on) => throw NoSrpAccessors();
+        static void ContextEndByAccessor(ContextHandler d, bool on) => throw NoSrpAccessors();
+#else
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void BeginByAccessor(CameraHandler d, bool on)
         {
@@ -200,6 +211,7 @@ namespace Astra.Unity
             else RenderPipelineManager.endContextRendering -= d;
 #endif
         }
+#endif // ASTRA_NO_SRP_ACCESSORS
 
 #if IL2CPP
         // The field routes, exactly as HookBuiltIn subscribes Camera.onPreCull (proven live in MiSide).
