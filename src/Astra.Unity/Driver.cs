@@ -350,6 +350,13 @@ namespace Astra.Unity
         void RunFrame(Camera cam)
         {
             var d = integration?.Defaults;
+            // Not placed yet: she comes in at the size the player set, and her distances are that size's from the
+            // first frame. The engine named it in its hello, before there was anything to show.
+            if (!her.Placed)
+            {
+                playersSize = link?.HerSize ?? 1;
+                scale = SizeLaw.Of(gameScale, playersSize);
+            }
             bool playerSetLayers = settings.GroundLayers.Value != (string)settings.GroundLayers.DefaultValue;
             if (!playerSetLayers && d?.GroundMask != null)
             {
@@ -481,11 +488,11 @@ namespace Astra.Unity
             gameScale = Size(d, dt);
             // The player's slider: she grows under it while they look, and is simply that size when they do not.
             float set = link?.HerSize ?? 1;
-            playersSize = wasShown ? Mathf.MoveTowards(playersSize, set, Mathf.Max(playersSize, set) * 1.5f * dt) : set;
-            scale = Mathf.Clamp(gameScale * playersSize, 0.05f, 20f);
+            playersSize = wasShown ? SizeLaw.Toward(playersSize, set, 1.5f, dt) : set;
+            scale = SizeLaw.Of(gameScale, playersSize);
         }
 
-        static float Across(Vector3 v) => new Vector2(v.x, v.z).magnitude;
+        static float Across(Vector3 v) => (float)Math.Sqrt(v.x * v.x + v.z * v.z);
 
         /// <summary>A carrier that still exists (a destroyed one is none).</summary>
         static Transform Live(Transform t) => t != null ? t : null;
@@ -505,7 +512,7 @@ namespace Astra.Unity
         /// </summary>
         float Size(IntegrationDefaults d, float dt)
         {
-            float fixedScale = Settings.Pick(settings.Scale, d?.Scale);
+            float fixedScale = SizeLaw.Configured(Settings.Pick(settings.Scale, d?.Scale));
             bool playerSetScale = settings.Scale.Value != (float)settings.Scale.DefaultValue;
             // A 2D game's units are any size: there she is sized to the player unless told otherwise.
             float? match = d?.MatchPlayerHeight ?? (flat && d?.Scale == null ? 1f : (float?)null);
@@ -533,7 +540,7 @@ namespace Astra.Unity
                     }
                     height = FlatLook.Beside(height, view);
                 }
-                float share = byPicture ? match.Value * settings.Scale.Value / card.Tall : match.Value;
+                float share = byPicture ? match.Value * SizeLaw.Configured(settings.Scale.Value) / card.Tall : match.Value;
                 float wanted = Mathf.Clamp(height * share / HerHeight, 0.05f, 20f);
                 if (matched < 0)
                 {
@@ -554,7 +561,7 @@ namespace Astra.Unity
                 }
             }
             if (matched < 0) return fixedScale;
-            return Mathf.MoveTowards(gameScale, matched, Mathf.Max(gameScale, matched) * 0.5f * dt);
+            return SizeLaw.Toward(gameScale, matched, 0.5f, dt);
         }
 
         /// <summary>Take up the integration registered most recently (and say so) — unless it is the
