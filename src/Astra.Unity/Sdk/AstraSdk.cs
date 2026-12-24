@@ -462,6 +462,9 @@ namespace Astra.Sdk
         /// built-in character: another one the player wears may be a little taller or shorter.
         /// </summary>
         public float HerHeight { get; internal set; }
+        /// <summary>The player may be somewhere new (<see cref="Astra.Bridge.ArriveLaw.Arrival.NewIfFar"/>), until the
+        /// stock follower has seen whether she is far from them.</summary>
+        internal bool Newcomer;
         /// <summary>The engine knows her rests (<see cref="Astra.Bridge.RestLaw.Cap"/>).</summary>
         internal bool CanRest;
 
