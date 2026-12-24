@@ -398,7 +398,6 @@ namespace Astra.Unity
                     () => defaultPlayer.Pick(cam, configured, mask, frame.Player, warn))
                 : defaultPlayer.Pick(cam, configured, mask, frame.Player, warn);
             IgnorePlayer(frame.Player?.Root);
-            bool placed = her.Placed;
             StepArrival();
             StepFlat();
             // The way you went, for the follower where the integration gives none.
@@ -448,8 +447,9 @@ namespace Astra.Unity
                 goodFacing = her.Facing;
             }
 
-            // Not here any more (another level): her last picture goes with her.
-            if (placed && !her.Placed) ForgetPictures();
+            // Not here (another level, no room yet): her last picture goes with her. Every frame of it: one the
+            // engine was still drawing when she went comes after, and would stand there until she is back.
+            if (!her.Placed) ForgetPictures();
 
             // Her motion, measured — her OWN: on a carrier, from where it took her (a ship that lands made her
             // run on the spot when it was measured in the world: Lethal Company). A jump of metres
