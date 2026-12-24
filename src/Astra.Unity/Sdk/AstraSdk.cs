@@ -536,12 +536,14 @@ namespace Astra.Sdk
         }
 
         /// <summary>A spot <paramref name="distance"/> from <paramref name="feet"/> on the side <paramref name="toward"/>
-        /// points to, or a little round from it, where she can stand by <see cref="TrySpotNear"/>'s rules; one level
-        /// with the feet first. False when there is none on that side.</summary>
+        /// points to, or a little round from it, where she can stand by <see cref="TrySpotNear"/>'s rules. Of those one
+        /// with ground all round it before one at the edge of a drop, and one level with the feet before one that is not.
+        /// False when there is none on that side.</summary>
         internal bool TrySpotToward(Vector3 feet, Vector3 toward, float distance, out Vector3 spot)
         {
             var chest = feet + Vector3.up * 1.2f;
-            Vector3? uneven = null;
+            spot = feet;
+            int best = int.MaxValue;
             foreach (float angle in Astra.Bridge.GatherLaw.Sides)
             {
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * toward;
@@ -549,16 +551,30 @@ namespace Astra.Sdk
                 if (!GroundBelow(feet + dir * distance + Vector3.up * 1.5f, 3f, out var hit)) continue;
                 float off = Mathf.Abs(hit.point.y - feet.y);
                 if (off >= 1f) continue;
+                int worse = (FirmAround(hit.point, dir) ? 0 : 2) + (off <= SpotLevel ? 0 : 1);
+                if (worse >= best) continue;
+                best = worse;
                 spot = hit.point;
-                if (off <= SpotLevel) return true;
-                uneven ??= hit.point;
+                if (best == 0) break;
             }
-            spot = uneven ?? feet;
-            return uneven.HasValue;
+            return best < int.MaxValue;
         }
 
-        // Her body's half width: the wall behind her spot is at least this far.
-        const float BodyRadius = 0.25f;
+        /// <summary>Ground on all four sides of a spot, a step from it, no more than she steps up or down.</summary>
+        bool FirmAround(Vector3 at, Vector3 dir)
+        {
+            var across = new Vector3(dir.z, 0, -dir.x);
+            for (int i = 0; i < 4; i++)
+            {
+                var side = (i < 2 ? dir : across) * ((i & 1) == 0 ? EdgeRoom : -EdgeRoom);
+                if (!GroundBelow(at + side + Vector3.up * EdgeStep, 2 * EdgeStep, out _)) return false;
+            }
+            return true;
+        }
+
+        // Her body's half width: the wall behind her spot is at least this far. A step from a spot, and how much lower or
+        // higher the ground may be there (a slope of 50 degrees), for it to be no edge.
+        const float BodyRadius = 0.25f, EdgeRoom = 0.5f, EdgeStep = 0.6f;
 
         // A spot this near the height of the player's feet is level with them; nearer to straight behind the
         // player than this many degrees is behind.
