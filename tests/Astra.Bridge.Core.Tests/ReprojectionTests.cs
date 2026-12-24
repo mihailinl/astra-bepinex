@@ -272,4 +272,85 @@ public class ReprojectionTests
         Cam now = Moved(then, (Her - then.Pos) - then.Fwd * ahead);
         Assert.False(Reprojection.Rows(V(then), Her, V(now), Her, out _, out _, out _, out _));
     }
+
+    /// <summary>A player running at 8 m/s along z who sees through their own eyes, the stream beside them; a picture
+    /// <paramref name="age"/> old, and how far off the stream's middle is found (tangents: 0.01 is some 9 pixels of 1080).</summary>
+    static double Run(double age, double bodyBehind, double bodySpeed, StarPlace? star, out bool drawn)
+    {
+        var v = new Vec3(0, 0, 8);
+        Cam then = LookAt(new Vec3(0, 1.7, 0), new Vec3(0, 1.7, 5)), now = Moved(then, v * age);
+        Vec3 starThen = new Vec3(0.8, 1.5, 1.6), starNow = starThen + v * age;
+        Vec3 body = new Vec3(0.5, 1, -bodyBehind), bodyNow = body + new Vec3(0, 0, bodySpeed) * age;
+        drawn = Reprojection.StarRows(V(then), body, V(now), bodyNow, star, age, Vec3.Zero, out var r0, out var r1, out var r2, out var e);
+        if (!drawn) return double.NaN;
+        Assert.True(Math.Abs(Back(r0, r1, r2, e, In(then, starThen)).Z - In(now, starNow).Z) < (star.HasValue ? 1e-9 : 1));
+        return Miss(Lookup(r0, r1, r2, In(now, starNow)), In(then, starThen));
+    }
+
+    static readonly StarPlace BesideTheRunner = new StarPlace { At = new Vec3(0.8, 1.5, 1.6), Vel = new Vec3(0, 0, 8) };
+
+    [Theory]
+    [InlineData(0.016)]
+    [InlineData(0.05)]
+    [InlineData(0.1)]
+    public void Her_stream_stays_where_it_flies_whatever_her_hidden_body_does(double age)
+    {
+        foreach (var (behind, speed) in new[] { (-3.0, 4.0), (-1.2, 0.0), (4.0, 8.0), (30.0, 0.0) })
+        {
+            Assert.True(Run(age, behind, speed, BesideTheRunner, out bool drawn) < 1e-9, $"her body {behind} m behind at {speed} m/s");
+            Assert.True(drawn);
+        }
+        // By a body before the camera that runs slower, as it was, the stream hops.
+        Assert.True(Run(age, -3, 4, null, out _) > 0.05 * age);
+    }
+
+    [Fact]
+    public void With_her_body_behind_the_camera_her_stream_is_drawn_and_a_body_is_not()
+    {
+        Cam then = LookAt(new Vec3(0, 1.7, 0), new Vec3(0, 1.7, 5)), now = Moved(then, new Vec3(0, 0, 0.3));
+        Vec3 body = new Vec3(0.5, 1, -4);
+        Assert.False(Reprojection.Rows(V(then), body, V(now), body, out _, out _, out _, out _));
+        // Without its place (an engine that does not say) by the turn alone: there, and a little off.
+        Assert.True(Run(0.03, 4, 8, null, out bool drawn) < 0.05);
+        Assert.True(drawn);
+    }
+
+    [Fact]
+    public void On_a_ship_her_stream_goes_with_the_ship_too()
+    {
+        Vec3 ship = new Vec3(0.4, 0, 0), own = new Vec3(0, 0, 5);
+        Cam then = LookAt(new Vec3(0, 1.7, 0), new Vec3(0, 1.7, 5)), now = Moved(then, ship);
+        var star = new StarPlace { At = new Vec3(0.8, 1.5, 3), Vel = own };
+        Assert.True(Reprojection.StarRows(V(then), null, V(now), null, star, 0.05, ship, out var r0, out var r1, out var r2, out _));
+        Assert.True(Miss(Lookup(r0, r1, r2, In(now, star.At + own * 0.05 + ship)), In(then, star.At)) < 1e-9);
+    }
+
+    [Fact]
+    public void A_stream_passing_the_lens_does_not_stretch_the_picture()
+    {
+        Cam then = LookAt(new Vec3(0, 1.7, 0), new Vec3(0, 1.7, 5)), now = Moved(then, new Vec3(0, 0, 0.1));
+        for (double z = -0.5; z <= 1; z += 0.01)
+        {
+            var star = new StarPlace { At = new Vec3(0.4, 1.6, z), Vel = new Vec3(0, 0, 0) };
+            Assert.True(Reprojection.StarRows(V(then), null, V(now), null, star, 0.016, Vec3.Zero, out _, out _, out var r2, out _));
+            Assert.True(r2.Length < 1.6 && r2.Length > 0.6, $"{r2.Length} at {z}");
+        }
+    }
+
+    [Fact]
+    public void An_old_picture_of_her_stream_is_moved_on_for_a_tenth_of_a_second_only()
+    {
+        Cam cam = LookAt(new Vec3(0, 1.7, 0), new Vec3(0, 1.7, 5));
+        var star = new StarPlace { At = new Vec3(0, 1.7, 3), Vel = new Vec3(5, 0, 0) };
+        double At(double age)
+        {
+            Assert.True(Reprojection.StarRows(V(cam), null, V(cam), null, star, age, Vec3.Zero, out var r0, out var r1, out var r2, out var e));
+            return Back(r0, r1, r2, e, In(cam, star.At)).X;
+        }
+        Assert.Equal(0.25, At(0.05), 6);
+        Assert.Equal(0.5, At(0.1), 6);
+        Assert.Equal(0.5, At(3), 6);
+        Assert.Equal(0, At(-1), 6);
+        Assert.Equal(0, At(double.NaN), 6);
+    }
 }

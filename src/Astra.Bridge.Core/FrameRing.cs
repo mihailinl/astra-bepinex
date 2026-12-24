@@ -110,6 +110,14 @@ namespace Astra.Bridge
         static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
     }
 
+    /// <summary>Where the head of the stream she is while you run is in a picture, and how it flies (flag 1024): on the
+    /// wire's axes, in the coordinates of the camera the picture answers, metres and metres a second, without the
+    /// motion of a carrier.</summary>
+    public struct StarPlace
+    {
+        public Vec3 At, Vel;
+    }
+
     /// <summary>One published frame, read in place from the ring.</summary>
     public struct RingFrame
     {
@@ -156,6 +164,10 @@ namespace Astra.Bridge
         /// or no room in the slot — hide the item.</summary>
         public bool HasBones;
         public BonesView Bones;
+        /// <summary>Nothing of her body is in the picture, she is a stream of particles, and the engine says where it is
+        /// (flag 1024): the picture goes by it, not by her body, which is hidden and somewhere else.</summary>
+        public bool HasStar;
+        public StarPlace Star;
     }
 
     /// <summary>
@@ -168,7 +180,7 @@ namespace Astra.Bridge
     public sealed unsafe class FrameRing : IDisposable
     {
         public const uint Magic = 0x5450434D; // 'M','C','P','T'
-        public const uint FlagDepthNdc = 1, FlagBottomUp = 2, FlagReversedZ = 4, FlagLinearDepth = 8, FlagNoPlane3 = 16, FlagSunView = 32, FlagCaster = 64, FlagCrop = 128, FlagBones = 256;
+        public const uint FlagDepthNdc = 1, FlagBottomUp = 2, FlagReversedZ = 4, FlagLinearDepth = 8, FlagNoPlane3 = 16, FlagSunView = 32, FlagCaster = 64, FlagCrop = 128, FlagBones = 256, FlagNoBody = 512, FlagStar = 1024;
         const uint SunMagic = 0x564E5553; // 'S','U','N','V'
         const int SunHeader = 128;
         const uint CasterMagic = 0x54534143; // 'C','A','S','T'
@@ -177,6 +189,8 @@ namespace Astra.Bridge
         const int BonesHeader = 48;
         internal const int BoneEntry = 32;
         internal const ushort BoneValid = 1;
+        internal const uint StarMagic = 0x53454F47; // 'G','O','E','S'
+        internal const int StarBlock = 64;
         const int DescBase = 256, DescStride = 128;
 
         readonly RingMapping map;
@@ -316,6 +330,20 @@ namespace Astra.Bridge
                         Near = *(float*)(s + 72),
                         Depth = (IntPtr)(s + SunHeader),
                     };
+                }
+            }
+
+            // Her stream's own place (flag 1024), where a sun view would be: only in a picture without her body and
+            // without one. A longer block of a later engine is read as far as it is known here.
+            if ((f.Flags & (FlagStar | FlagNoBody | FlagSunView)) == (FlagStar | FlagNoBody) && stride - 2 * plane >= StarBlock)
+            {
+                byte* s = data + 2 * plane;
+                var at0 = new Vec3(*(double*)(s + 8), *(double*)(s + 16), *(double*)(s + 24));
+                var vel = new Vec3(*(float*)(s + 32), *(float*)(s + 36), *(float*)(s + 40));
+                if (*(uint*)s == StarMagic && *(uint*)(s + 4) >= StarBlock && at0.IsFinite && vel.IsFinite)
+                {
+                    f.HasStar = true;
+                    f.Star = new StarPlace { At = at0, Vel = vel };
                 }
             }
 

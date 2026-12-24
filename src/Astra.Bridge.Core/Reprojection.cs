@@ -80,6 +80,45 @@ namespace Astra.Bridge
             return ThroughHer(ref r0, ref r1, ref r2, ref eye, then.In(her));
         }
 
+        /// <summary>The oldest a picture's stream is moved on for, seconds: past it, it is held there.</summary>
+        internal const double StarFor = 0.1;
+
+        /// <summary>Nearer to either camera than this, metres ahead, the plane through the stream's head is not used:
+        /// a hand's move there would stretch the whole picture.</summary>
+        internal const double StarNear = 0.3;
+
+        /// <summary>
+        /// <see cref="Rows"/> for a picture with nothing of her body in it (flag 512): she is a stream of particles
+        /// beside the player, and her body, hidden, is somewhere else. Moved by the body, the stream hopped back with
+        /// every new picture; and with the body behind the camera (it runs after a player who sees through their own
+        /// eyes) nothing was drawn at all, the stream right before them.
+        /// <para>With <paramref name="star"/> (in the game's axes, as the cameras) the stream goes by its own place and
+        /// speed, <paramref name="age"/> seconds on, and by <paramref name="carried"/>, what the ground it flies over (a
+        /// ship, a lift) took it meanwhile. Without it (an engine that does not say, the first picture after a
+        /// jump) by her body, as before.</para>
+        /// <para>Where the plane is none (the stream's head beside or behind the lens, its tail still before it; her
+        /// body behind) the picture is looked up by the camera's turn alone: the stream flies with the camera, so that
+        /// is close, and better than none. False only for a pose that is not finite.</para>
+        /// </summary>
+        public static bool StarRows(in View then, Vec3? bodyThen, in View now, Vec3? bodyNow, StarPlace? star, double age, Vec3 carried,
+            out Vec3 r0, out Vec3 r1, out Vec3 r2, out Vec3 eye)
+        {
+            if (star is StarPlace s)
+            {
+                bodyThen = s.At;
+                bodyNow = s.At + s.Vel * (age > 0 ? age < StarFor ? age : StarFor : 0) + carried;
+            }
+            bool ok = Rows(then, bodyThen, now, bodyNow, out r0, out r1, out r2, out eye);
+            if (bodyNow is Vec3 here && !(ok && then.In(bodyThen ?? here).Z >= StarNear && then.Along(here - now.Pos).Z >= StarNear))
+            {
+                r0 = now.Along(then.Right);
+                r1 = now.Along(then.Up);
+                r2 = now.Along(then.Fwd);
+                eye = now.Along((then.Pos - (bodyThen ?? here)) - (now.Pos - here));
+            }
+            return r0.IsFinite && r1.IsFinite && r2.IsFinite && eye.IsFinite;
+        }
+
         /// <summary>
         /// Turn the rotation rows <paramref name="r0"/>, <paramref name="r1"/>, <paramref name="r2"/> (the
         /// present view, x right, y up, z forward, to the earlier one) and <paramref name="eye"/> (the

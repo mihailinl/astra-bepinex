@@ -705,11 +705,19 @@ bones (flag 256)  at slot data + (+124), 16-aligned after the caster (or where i
 
 - **Flags** the engine writes: `8` (depth is linear metres) | `16` (plane 3 unused) or `32`
   (plane 3 holds her sun view) | `64` (the slot carries her shadow caster) | `256` (the slot carries
-  the pose of the bones your `hello.bones` named) | `128` (the planes are her
+  the pose of the bones your `hello.bones` named) | `512` (nothing of her body is in this picture: she is a
+  stream of particles beside the player) | `1024` (plane 3 starts with that stream's own place and speed, below) | `128` (the planes are her
   rectangle only — `hello.crop`; an EMPTY rectangle means nothing of her is in this view: clear her,
   as for an all-zero picture; outside the rectangle she is transparent). Rows are
   **top-down** (flag `2` — bottom-up — is never set). Readers of the Minecraft format should honour
   all flags: `1` = depth NDC `[0,1]`, `2` = bottom-up rows, `4` = reversed Z.
+- **Her stream's place** (flag 1024, only with 512 and 16): 64 bytes at the start of plane 3 — `+0` u32 'GOES'
+  (0x53454F47), `+4` u32 the block's bytes (64; read what you know of a longer one), `+8` f64[3] where the stream's
+  head is in this picture (the axes, origin and metres of your `avatar.pos`), `+32` f32[3] how it flies, m/s, the
+  motion of an `avatar.carrier` left out (add yours). While
+  she is a stream her body is hidden and elsewhere: move such a picture on by the stream, `pos + vel · age`
+  (`age`: since you sent its camera, 0..0.1 s), and ask her body nothing, not even whether it is before the camera.
+  Without the flag, or with a block that is not whole, do as for any picture.
 - **Reading** (a seqlock): read the counter @32; unchanged → no new frame. `slot` = @40. Read `seq`;
   odd → try later. Copy the planes and the descriptor. Read `seq` again; changed → discard.
   **Re-read the stride @16 with every frame**: if it is not the one you mapped by, the ring was
