@@ -464,6 +464,8 @@ namespace Astra.Sdk
         public float HerHeight { get; internal set; }
         /// <summary>The engine knows her rests (<see cref="Astra.Bridge.RestLaw.Cap"/>).</summary>
         internal bool CanRest;
+        /// <summary>The engine's last word on where her stream takes shape (<see cref="Astra.Bridge.GatherLaw"/>).</summary>
+        internal Astra.Bridge.GatherAsk Gather;
 
         /// <summary>The nearest hit along a ray (her player's colliders and triggers skipped).</summary>
         public bool Raycast(Vector3 origin, Vector3 direction, float distance, out RaycastHit hit) =>
@@ -532,6 +534,31 @@ namespace Astra.Sdk
             spot = uneven ?? feet;
             return uneven.HasValue;
         }
+
+        /// <summary>A spot <paramref name="distance"/> from <paramref name="feet"/> on the side <paramref name="toward"/>
+        /// points to, or a little round from it, where she can stand by <see cref="TrySpotNear"/>'s rules; one level
+        /// with the feet first. False when there is none on that side.</summary>
+        internal bool TrySpotToward(Vector3 feet, Vector3 toward, float distance, out Vector3 spot)
+        {
+            var chest = feet + Vector3.up * 1.2f;
+            Vector3? uneven = null;
+            foreach (float angle in Astra.Bridge.GatherLaw.Sides)
+            {
+                var dir = Quaternion.AngleAxis(angle, Vector3.up) * toward;
+                if (Raycast(chest, dir, distance + BodyRadius, out _)) continue;
+                if (!GroundBelow(feet + dir * distance + Vector3.up * 1.5f, 3f, out var hit)) continue;
+                float off = Mathf.Abs(hit.point.y - feet.y);
+                if (off >= 1f) continue;
+                spot = hit.point;
+                if (off <= SpotLevel) return true;
+                uneven ??= hit.point;
+            }
+            spot = uneven ?? feet;
+            return uneven.HasValue;
+        }
+
+        // Her body's half width: the wall behind her spot is at least this far.
+        const float BodyRadius = 0.25f;
 
         // A spot this near the height of the player's feet is level with them; nearer to straight behind the
         // player than this many degrees is behind.
