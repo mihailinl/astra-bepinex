@@ -135,6 +135,7 @@ namespace Astra.Unity
         float vanishLeft, doneLeft;
         // Her stream takes shape where it flies: her body is put there and stays till she is whole.
         readonly GatherLaw gather = new GatherLaw();
+        bool gathering;
         // Her way round walls and through doors, when the integration gave a path hint (PathSteer), and round a
         // body the physics moves that stands on it (a cart: the path map leaves it out; BodyRound).
         readonly PathSteer paths = new PathSteer(new BodyRound { Radius = Radius, Height = Height });
@@ -220,8 +221,12 @@ namespace Astra.Unity
                 vel.x = vel.z = 0;
                 gait.Stop();
                 feet.Step(f, her.Position);
+                gathering = true;
                 return;
             }
+            // You are walking on: she goes with you at once, taking shape on the way, not once you are well off.
+            if (gathering && vanishLeft <= 0 && pace >= Walking) StartFollow(s, "her stream has come to her and you walk on");
+            gathering = false;
             if (vanishLeft > 0)
             {
                 // Vanishing in her puff: she stands in it, then is put near you.
