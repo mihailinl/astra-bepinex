@@ -588,7 +588,7 @@ namespace Astra.Unity
             bool filmed = StandLaw.Filmed(new Vector3(lens.x - player.x, 0, lens.z - player.z).magnitude);
             int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0, noWay = 0, moving = 0, throughYou = 0, asks = 0;
             int unseen = 0, looked = 0;
-            for (int i = 0; i < (filmed ? 40 : 12) && looked < 12; i++)
+            for (int i = 0; i < (filmed ? 60 : 12) && looked < 12; i++)
             {
                 float angle = rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * look;
