@@ -686,12 +686,14 @@ namespace Astra.Unity
                     }
                     else
                     {
-                        bool Reach(Vector3 at) => WalkableTo(f, feet, her.Position, at) && ClearTo(f, her.Position, at);
+                        var lens = f.Camera.transform.position;
+                        bool Seen(Vector3 at) => StandLaw.RestInPicture(lens.x, lens.z, you.x, you.z, her.Position.x, her.Position.z, at.x, at.z);
+                        bool Reach(Vector3 at) => Seen(at) && WalkableTo(f, feet, her.Position, at) && ClearTo(f, her.Position, at);
                         bool ByWall() => WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, RestLaw.Far, Range(0, 360f), rng.NextDouble(), Reach, out var spot)
                             && GoSit(spot, spot.Tall && rng.NextDouble() < RestLaw.LeanChance ? RestLaw.Lean : RestLaw.Wall);
                         bool lies = rng.NextDouble() < RestLaw.LieChance;
-                        bool OnFloor() => (lies && FloorSpot(f, you, Reach, true, out var spot) && GoSit(spot, RestLaw.Lie))
-                            || (FloorSpot(f, you, Reach, false, out spot) && GoSit(spot, RestLaw.Floor));
+                        bool OnFloor() => (lies && FloorSpot(f, you, Seen, Reach, true, out var spot) && GoSit(spot, RestLaw.Lie))
+                            || (FloorSpot(f, you, Seen, Reach, false, out spot) && GoSit(spot, RestLaw.Floor));
                         bool found = rng.NextDouble() < RestLaw.WallChance ? ByWall() || OnFloor() : OnFloor() || ByWall();
                         if (!found)
                         {
@@ -737,16 +739,19 @@ namespace Astra.Unity
         }
 
         /// <summary>Open floor to sit on, half turned to you, whichever way there is room for her legs: where she
-        /// stands, else a spot near you she walks to; <paramref name="lying"/>: room to lie there.</summary>
-        bool FloorSpot(FrameContext f, Vector3 you, System.Func<Vector3, bool> reach, bool lying, out WallSpot spot)
+        /// stands, else a spot near you she walks to; <paramref name="seen"/>: whether you see her at it (most are
+        /// not such, filmed from behind you, so more are drawn); <paramref name="lying"/>: room to lie there.</summary>
+        bool FloorSpot(FrameContext f, Vector3 you, System.Func<Vector3, bool> seen, System.Func<Vector3, bool> reach, bool lying, out WallSpot spot)
         {
             var her = f.Her.Position;
             var s = f.Follow;
             float near = Mathf.Max(s.KeepDistance * 1.2f, 1f), apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude;
             spot = default;
-            for (int i = 0; i <= FloorLooks; i++)
+            for (int i = 0, looked = 0; i <= FloorDraws && looked <= FloorLooks; i++)
             {
                 var at = i == 0 ? her : you + Quaternion.AngleAxis(Range(0, 360f), Vector3.up) * Vector3.forward * Range(near, Mathf.Max(near + 1f, s.RoamRadius));
+                if (!seen(at)) continue;
+                looked++;
                 // On the ground itself: where she stands is a little off it on a slope or a rug.
                 if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out var ground)) continue;
                 at.y = ground.point.y;
@@ -793,7 +798,7 @@ namespace Astra.Unity
             return true;
         }
 
-        const int FloorLooks = 16;
+        const int FloorLooks = 16, FloorDraws = 80;
         static readonly float[] SitTurns = { 1f, -1f, 2.2f, -2.2f };
 
         /// <summary>Nothing her step would meet on the straight way to <paramref name="to"/>, short of the wall there.</summary>
