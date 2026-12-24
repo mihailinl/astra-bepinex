@@ -536,28 +536,27 @@ namespace Astra.Sdk
         }
 
         /// <summary>A spot <paramref name="distance"/> from <paramref name="feet"/> on the side <paramref name="toward"/>
-        /// points to, or a little round from it, where she can stand by <see cref="TrySpotNear"/>'s rules. Of those one
-        /// with ground all round it before one at the edge of a drop, and one level with the feet before one that is not.
-        /// False when there is none on that side.</summary>
+        /// points to, or a little round from it, where she can stand by <see cref="TrySpotNear"/>'s rules: the best by
+        /// <see cref="Astra.Bridge.GatherLaw.Cost"/>. False when there is none on that side.</summary>
         internal bool TrySpotToward(Vector3 feet, Vector3 toward, float distance, out Vector3 spot)
         {
             var chest = feet + Vector3.up * 1.2f;
             spot = feet;
-            int best = int.MaxValue;
+            float best = float.MaxValue;
             foreach (float angle in Astra.Bridge.GatherLaw.Sides)
             {
+                if (Astra.Bridge.GatherLaw.Cost(angle, true, true) >= best) break; // no better one farther round
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * toward;
                 if (Raycast(chest, dir, distance + BodyRadius, out _)) continue;
                 if (!GroundBelow(feet + dir * distance + Vector3.up * 1.5f, 3f, out var hit)) continue;
                 float off = Mathf.Abs(hit.point.y - feet.y);
                 if (off >= 1f) continue;
-                int worse = (FirmAround(hit.point, dir) ? 0 : 2) + (off <= SpotLevel ? 0 : 1);
-                if (worse >= best) continue;
-                best = worse;
+                float cost = Astra.Bridge.GatherLaw.Cost(angle, FirmAround(hit.point, dir), off <= SpotLevel);
+                if (cost >= best) continue;
+                best = cost;
                 spot = hit.point;
-                if (best == 0) break;
             }
-            return best < int.MaxValue;
+            return best < float.MaxValue;
         }
 
         /// <summary>Ground on all four sides of a spot, a step from it, no more than she steps up or down.</summary>

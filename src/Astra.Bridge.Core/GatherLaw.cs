@@ -91,5 +91,11 @@ namespace Astra.Bridge
 
         /// <summary>Degrees to either side of the stream she is looked a place for, the nearest first.</summary>
         internal static readonly float[] Sides = { 0, 20, -20, 40, -40, 60, -60 };
+
+        /// <summary>How much worse than the stream's own side a spot is, the least taken: the farther round the more
+        /// (past 1.5 m from the stream her landing is seen as one more flight), a height other than the player's as two
+        /// steps round (a sofa, a table), the edge of a drop worse than anything.</summary>
+        internal static float Cost(float side, bool firm, bool level) =>
+            System.Math.Abs(side) / 20 + (level ? 0 : 2) + (firm ? 0 : 100);
     }
 }

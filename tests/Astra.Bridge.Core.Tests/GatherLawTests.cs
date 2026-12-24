@@ -61,6 +61,17 @@ public class GatherLawTests
         Assert.Equal(GatherLaw.Say.Free, law.Step(ask, int.MinValue + 25, 0.02f));
     }
 
+    [Fact]
+    public void near_her_stream_but_never_the_edge_of_a_drop_for_it()
+    {
+        float C(float side, bool firm = true, bool level = true) => GatherLaw.Cost(side, firm, level);
+        Assert.True(C(20) < C(0, level: false)); // off a table, a step round
+        Assert.True(C(0, level: false) < C(60)); // on a slope, not far round for a level spot
+        Assert.True(C(60, level: false) < C(0, firm: false));
+        // The nearest first: looking on can stop at the first that cannot be better.
+        for (int i = 1; i < GatherLaw.Sides.Length; i++) Assert.True(C(GatherLaw.Sides[i]) >= C(GatherLaw.Sides[i - 1]));
+    }
+
     [Theory]
     [InlineData(0.92f, 1.6f, 3.5f, 1.6f)] // beside the player from behind: out of their personal space
     [InlineData(1.79f, 1.6f, 3.5f, 1.79f)] // ahead of a first-person player: where it flies
