@@ -512,7 +512,8 @@ namespace Astra.Sdk
         public bool TrySpotNear(Vector3 feet, Vector3 forward, float distance, out Vector3 spot) =>
             SpotAt(feet, forward, distance, out spot) || (Wider > 1 && SpotAt(feet, forward, distance / Wider, out spot));
 
-        bool SpotAt(Vector3 feet, Vector3 forward, float distance, out Vector3 spot)
+        /// <summary>One distance of <see cref="TrySpotNear"/>; <paramref name="behind"/>: only behind the player.</summary>
+        internal bool SpotAt(Vector3 feet, Vector3 forward, float distance, out Vector3 spot, bool behind = false)
         {
             forward.y = 0;
             forward = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
@@ -520,7 +521,8 @@ namespace Astra.Sdk
             Vector3? uneven = null;
             foreach (float angle in SpotAngles)
             {
-                if (uneven.HasValue && Mathf.Abs(angle) < SpotBehind) break;
+                if (behind && Mathf.Abs(angle) >= SpotBehind) continue;
+                if (uneven.HasValue && !behind && Mathf.Abs(angle) < SpotBehind) break;
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * -forward;
                 var near = feet + dir * distance;
                 if (Raycast(chest, dir, distance, out _)) continue;

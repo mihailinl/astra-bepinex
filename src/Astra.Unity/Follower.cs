@@ -136,6 +136,8 @@ namespace Astra.Unity
         // Her stream takes shape where it flies: her body is put there and stays till she is whole.
         readonly GatherLaw gather = new GatherLaw();
         bool gathering;
+        // Not here yet: how long she has waited for room to appear in, and when she looks for it again (ArriveLaw).
+        float waited, askIn;
         // Her way round walls and through doors, when the integration gave a path hint (PathSteer), and round a
         // body the physics moves that stands on it (a cart: the path map leaves it out; BodyRound).
         readonly PathSteer paths = new PathSteer(new BodyRound { Radius = Radius, Height = Height });
@@ -249,7 +251,12 @@ namespace Astra.Unity
             // grounded).
             if (!her.Placed)
             {
-                Teleport(f, target, ahead); // she appears in her puff
+                if ((askIn -= dt) <= 0)
+                {
+                    askIn = ArriveLaw.AskEvery;
+                    Teleport(f, target, ahead); // she appears in her puff
+                }
+                waited += dt;
                 return;
             }
             // Held up while she follows: her steps got her under a quarter of their way for 2 s (a wall, a
@@ -1007,11 +1014,21 @@ namespace Astra.Unity
             : $"'{stoppedBy.name}' (layer {LayerMask.LayerToName(stoppedBy.gameObject.layer)})";
 
         /// <summary>A spot near the player she can stand on (in front at a side first:
-        /// <see cref="FrameContext.TrySpotNear"/>); only when there is none at all, the player's own
-        /// feet. She arrives facing the player.</summary>
+        /// <see cref="FrameContext.TrySpotNear"/>); the first time she waits for one, and only when there is none at
+        /// all, the player's own feet (<see cref="ArriveLaw"/>). She arrives facing the player.</summary>
         void Teleport(FrameContext f, Vector3 target, Vector3 ahead)
         {
-            f.TrySpotNear(target, ahead, AppearsAt(f.Follow), out var at);
+            bool again = f.Her.Placed, found = false;
+            var at = target;
+            foreach (var t in ArriveLaw.Tries(AppearsAt(f.Follow), f.Follow.KeepDistance, f.Wider, waited, again))
+                if (found = f.SpotAt(target, ahead, t.Distance, out at, t.Behind)) break;
+            if (!found && !ArriveLaw.Feet(waited, again))
+            {
+                if (Verbose && waited <= 0) Note?.Invoke("no room to appear near you: she waits for it");
+                return;
+            }
+            if (!found) at = target;
+            waited = askIn = 0;
             PutAt(f, at, target, ahead);
             // ...in a puff of smoke (raised before her new place goes out: the engine throws it where
             // the frame's placement puts her)
