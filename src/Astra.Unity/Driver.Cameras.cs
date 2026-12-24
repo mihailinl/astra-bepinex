@@ -144,7 +144,7 @@ namespace Astra.Unity
         Vec3? PlayersHead(Camera cam)
         {
             var you = frame.Player ?? default(PlayerInfo);
-            return eyes.Head(you.Root == null ? null : you.Root, Wire.Of(you.Feet), you.Height, you.Grounded,
+            return eyes.Head(you.Root == null ? 0 : you.Root.GetInstanceID(), Wire.Of(you.Feet), you.Height, you.Grounded,
                 Wire.Of(cam.transform.position), Time.unscaledDeltaTime);
         }
         void OnEndCamera(Camera cam)

@@ -5,13 +5,13 @@ using Xunit;
 public class EyesLawTests
 {
     const double Dt = 1 / 60.0;
-    static readonly object You = new object();
+    const int You = 7;
     static readonly Vec3 Feet = new Vec3(100, 20, -30);
 
-    static Vec3? Run(EyesLaw eyes, Vec3 lens, double seconds = 1, double height = 1.8, bool grounded = true, object who = null)
+    static Vec3? Run(EyesLaw eyes, Vec3 lens, double seconds = 1, double height = 1.8, bool grounded = true, int who = You)
     {
         Vec3? head = null;
-        for (double t = 0; t < seconds; t += Dt) head = eyes.Head(who ?? You, Feet, height, grounded, Feet + lens, Dt);
+        for (double t = 0; t < seconds; t += Dt) head = eyes.Head(who, Feet, height, grounded, Feet + lens, Dt);
         return head;
     }
 
@@ -67,8 +67,8 @@ public class EyesLawTests
     {
         var eyes = new EyesLaw();
         Assert.NotNull(Run(eyes, new Vec3(-2.6, 2.4, 0)));
-        Assert.Null(eyes.Head(new object(), Feet, 1.8, true, Feet + new Vec3(-2.6, 2.4, 0), Dt));
-        Assert.Null(eyes.Head(null, Feet, 1.8, true, Feet + new Vec3(-2.6, 2.4, 0), 1));
+        Assert.Null(eyes.Head(8, Feet, 1.8, true, Feet + new Vec3(-2.6, 2.4, 0), Dt));
+        Assert.Null(eyes.Head(0, Feet, 1.8, true, Feet + new Vec3(-2.6, 2.4, 0), 1));
         Assert.Null(Run(eyes, new Vec3(-2.6, 2.4, 0), 1, 0)); // a height was never known
     }
 }

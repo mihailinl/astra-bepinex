@@ -26,24 +26,25 @@ namespace Astra.Bridge
         /// <summary>Seconds the camera has to be away before it counts: a shake or a lean is no new view.</summary>
         internal const double Hold = 0.3;
 
-        object who;
+        int who;
         double tall, held;
         bool away;
 
         /// <summary>The point she is to look at, or null (first person, or not known).</summary>
-        /// <param name="player">Whoever it is: another one starts afresh.</param>
+        /// <param name="player">Whoever it is, 0 for none: another one starts afresh. The object's number, not the object: an
+        /// IL2CPP game may hand out a new wrapper of the same one every frame.</param>
         /// <param name="feet">Their feet; Y is up.</param>
         /// <param name="height">Their standing height, 0 when not standing or not known.</param>
         /// <param name="eye">The camera.</param>
-        internal Vec3? Head(object player, Vec3 feet, double height, bool grounded, Vec3 eye, double dt)
+        internal Vec3? Head(int player, Vec3 feet, double height, bool grounded, Vec3 eye, double dt)
         {
-            if (player == null || !ReferenceEquals(player, who))
+            if (player == 0 || player != who)
             {
                 who = player;
                 tall = held = 0;
                 away = false;
             }
-            if (player == null || !feet.IsFinite || !eye.IsFinite) return null;
+            if (player == 0 || !feet.IsFinite || !eye.IsFinite) return null;
             if (height > 0 && !double.IsInfinity(height))
             {
                 tall = height;
