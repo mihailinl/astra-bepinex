@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Astra.Bridge;
+using Astra.Sdk;
 using UnityEngine;
 
 namespace Astra.Unity
@@ -121,6 +122,7 @@ namespace Astra.Unity
                     Scale = scale,
                     Carrier = carriers && carrierAt.HasValue ? Wire.Of(carrierAt.Value) : (Vec3?)null,
                     Cut = carriers && cut,
+                    Look = flat ? null : PlayersHead(cam),
                 }, parameters));
                 cutOwed = false;
                 placedFrame = Time.frameCount;
@@ -138,6 +140,12 @@ namespace Astra.Unity
             // Why she is not (the adapter left out at load, or stood down since) is said where it is
             // decided, once: the start's line (Hooks.Compositing) and the hooks' StandDown.
             inGraph = srp && (hdrp ? HdrpHook.Ensure(cam, compositor) : UrpHook.Enqueue(cam, compositor));
+        }
+        Vec3? PlayersHead(Camera cam)
+        {
+            var you = frame.Player ?? default(PlayerInfo);
+            return eyes.Head(you.Root == null ? null : you.Root, Wire.Of(you.Feet), you.Height, you.Grounded,
+                Wire.Of(cam.transform.position), Time.unscaledDeltaTime);
         }
         void OnEndCamera(Camera cam)
         {

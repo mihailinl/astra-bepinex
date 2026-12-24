@@ -97,6 +97,11 @@ public class JsonAndMessagesTests
         Assert.EndsWith("\"carrier\":[-17.5,4,16]}", Messages.Avatar(p));
         p.Carrier = new Vec3(double.NaN, 0, 0); // a broken carrier refuses the placement, never sends NaN
         Assert.Null(Messages.Avatar(p));
+        p.Carrier = null;
+        p.Look = new Vec3(1, 1.7, 2);
+        Assert.EndsWith("\"look\":[1,1.7,2]}", Messages.Avatar(p));
+        p.Look = new Vec3(1, double.NaN, 2);
+        Assert.Null(Messages.Avatar(p));
     }
 
     [Fact]

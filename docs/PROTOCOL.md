@@ -36,6 +36,11 @@ whose reply lists `capture-live` — each `{"t":"capture","inbox":…}`; the fou
 every engine. The carrier's turn (`carrier_rot`) is not sent yet. The engine's side of both fields is in
 the body below (`avatar`).
 
+**The player's head (foundation side).** `avatar.look: [x,y,z]` (optional, any engine) is the point she looks at
+when she looks at the player, and where the engine takes the player to be. The foundation sends it only while
+the game's camera is not the player's own eyes (a camera behind them, by `PlayerInfo.Feet`, `Height`, `Grounded` and
+`Root`); in first person it is left out, and the engine takes the camera of view 0 for the player.
+
 **What a released engine has (2026-10-14).** BRIDGE.md describes the engine as it is built today,
 ahead of its newest release, v0.2.0 (2026-10-07). v0.2.0 has the `caps` words `views`, `caster`,
 `light`, `light.fog`, `params`, `cues`, `game-level` and `lenient`. Everything else below comes with

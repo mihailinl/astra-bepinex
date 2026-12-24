@@ -196,6 +196,9 @@ namespace Astra.Bridge
         /// <c>avatar</c> is no motion — a teleport, a puff, a carrier taken or left, frames she was not sent.
         /// Her springs keep their shape instead of feeling the jump.</summary>
         public bool Cut;
+        /// <summary>Optional: the point she looks at when she looks at the player, and where the engine takes the player
+        /// to be. For a game whose camera is not the player's own eyes; null: the camera.</summary>
+        public Vec3? Look;
     }
 
     /// <summary>
@@ -378,6 +381,7 @@ namespace Astra.Bridge
             if (p.Vel.HasValue && !p.Vel.Value.IsFinite) return Reject("avatar: a non-finite velocity");
             if (p.Carrier.HasValue && !p.Carrier.Value.IsFinite) return Reject("avatar: a non-finite carrier");
             if (p.Scale != 0 && !(p.Scale >= 0.05 && p.Scale <= 20)) return Reject($"avatar: scale {p.Scale} is outside 0.05..20");
+            if (p.Look.HasValue && !p.Look.Value.IsFinite) return Reject("avatar: a non-finite look");
             if (parameters != null && !parameters.AllFinite()) return Reject("avatar: a non-finite parameter");
             var w = Begin("avatar").Num("id", 0).Vec("pos", p.Pos).Vec("fwd", p.Fwd);
             if (p.Up.HasValue) w.Vec("up", p.Up.Value);
@@ -386,6 +390,7 @@ namespace Astra.Bridge
             if (p.Scale != 0) w.Num("scale", p.Scale);
             if (p.Carrier.HasValue) w.Vec("carrier", p.Carrier.Value);
             if (p.Cut) w.Bool("cut", true);
+            if (p.Look.HasValue) w.Vec("look", p.Look.Value);
             if (parameters != null && parameters.Count > 0) parameters.Write(w, "params");
             return End(w);
         }
