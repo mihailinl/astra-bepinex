@@ -226,12 +226,7 @@ namespace Astra.Unity
                 // Shown again after a hide (the link was held): only pictures drawn from now on. The
                 // newest one in the ring was drawn before the hide (or for a cue while she was hidden),
                 // so it would show her for a frame where she stood then.
-                if (shown && !wasShown && ring != null)
-                {
-                    compositor?.Reset(ring.Counter);
-                    shadow?.Reset(ring.Counter);
-                    card.Reset(ring.Counter);
-                }
+                if (shown && !wasShown) ForgetPictures();
                 wasShown = shown;
                 if (compositor != null) compositor.Show = shown && !flat;
                 // Shown again by the toggle key: she is placed anew, near the player (the follower's
@@ -403,6 +398,8 @@ namespace Astra.Unity
                     () => defaultPlayer.Pick(cam, configured, mask, frame.Player, warn))
                 : defaultPlayer.Pick(cam, configured, mask, frame.Player, warn);
             IgnorePlayer(frame.Player?.Root);
+            bool placed = her.Placed;
+            StepArrival();
             StepFlat();
             // The way you went, for the follower where the integration gives none.
             if (!flat) trail.Step(frame);
@@ -451,6 +448,9 @@ namespace Astra.Unity
                 goodFacing = her.Facing;
             }
 
+            // Not here any more (another level): her last picture goes with her.
+            if (placed && !her.Placed) ForgetPictures();
+
             // Her motion, measured — her OWN: on a carrier, from where it took her (a ship that lands made her
             // run on the spot when it was measured in the world: Lethal Company). A jump of metres
             // in a frame is a teleport, not speed; a carrier taken, left or switched leaves this frame's motion
@@ -484,6 +484,34 @@ namespace Astra.Unity
             float set = link?.HerSize ?? 1;
             playersSize = wasShown ? Mathf.MoveTowards(playersSize, set, Mathf.Max(playersSize, set) * 1.5f * dt) : set;
             scale = Mathf.Clamp(gameScale * playersSize, 0.05f, 20f);
+        }
+
+        /// <summary>Only pictures drawn from now on show her.</summary>
+        void ForgetPictures()
+        {
+            if (ring == null) return;
+            compositor?.Reset(ring.Counter);
+            shadow?.Reset(ring.Counter);
+            card.Reset(ring.Counter);
+        }
+
+        // An empty object of the scene the player was last in: gone with it. (Not the scene's own handle: its type
+        // is another one in newer Unity, and a level begun again has the same name.)
+        GameObject sceneMark;
+        float playerSeenAt = float.NegativeInfinity;
+
+        /// <summary>Another level, or the same one begun again (<see cref="ArriveLaw.Of"/>): she comes anew.</summary>
+        void StepArrival()
+        {
+            if (frame.Player == null) return;
+            float now = Time.unscaledTime, gone = now - playerSeenAt;
+            playerSeenAt = now;
+            bool newScene = sceneMark == null;
+            if (newScene) sceneMark = new GameObject("Astra (scene)") { hideFlags = HideFlags.HideInHierarchy };
+            var arrival = ArriveLaw.Of(newScene, gone);
+            if (arrival == ArriveLaw.Arrival.Same) return;
+            if (arrival == ArriveLaw.Arrival.New) her.Placed = false;
+            frame.Newcomer = her.Placed;
         }
 
         static float Across(Vector3 v) => new Vector2(v.x, v.z).magnitude;

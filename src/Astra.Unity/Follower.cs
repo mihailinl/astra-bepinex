@@ -137,7 +137,7 @@ namespace Astra.Unity
         readonly GatherLaw gather = new GatherLaw();
         bool gathering;
         // Not here yet: how long she has waited for room to appear in, and when she looks for it again (ArriveLaw).
-        float waited, askIn;
+        float waited, askIn, floorless, waitedAt = float.NegativeInfinity;
         // Her way round walls and through doors, when the integration gave a path hint (PathSteer), and round a
         // body the physics moves that stands on it (a cart: the path map leaves it out; BodyRound).
         readonly PathSteer paths = new PathSteer(new BodyRound { Radius = Radius, Height = Height });
@@ -251,13 +251,33 @@ namespace Astra.Unity
             // grounded).
             if (!her.Placed)
             {
+                // (Hidden or without a player meanwhile: a new wait.)
+                if (Time.unscaledTime - waitedAt > ArriveLaw.GoneFor)
+                {
+                    waited = askIn = floorless = 0;
+                    GetUp();
+                }
+                waitedAt = Time.unscaledTime;
                 if ((askIn -= dt) <= 0)
                 {
                     askIn = ArriveLaw.AskEvery;
+                    floorless = f.GroundBelow(target + Vector3.up * 0.5f, 3f, out _) ? 0 : floorless + ArriveLaw.AskEvery;
                     Teleport(f, target, ahead); // she appears in her puff
                 }
-                waited += dt;
+                if (!her.Placed) waited += dt;
                 return;
+            }
+            // The player was gone and is there again, or the scene changed (ArriveLaw.Of): far from them now, she
+            // comes as the first time, with a wait for room, and no smoke where they are not.
+            if (f.Newcomer)
+            {
+                f.Newcomer = false;
+                if (flat > s.TeleportDistance || Mathf.Abs(toPlayer.y) > s.TeleportDistance)
+                {
+                    if (Verbose) Note?.Invoke($"you are somewhere new, {flat:0.0} away: she comes as the first time");
+                    her.Placed = false;
+                    return;
+                }
             }
             // Held up while she follows: her steps got her under a quarter of their way for 2 s (a wall, a
             // bush she shuffles in; Headway). With a path hint, also: no way to you while she follows and
@@ -1022,13 +1042,12 @@ namespace Astra.Unity
             var at = target;
             foreach (var t in ArriveLaw.Tries(AppearsAt(f.Follow), f.Follow.KeepDistance, f.Wider, waited, again))
                 if (found = f.SpotAt(target, ahead, t.Distance, out at, t.Behind)) break;
-            if (!found && !ArriveLaw.Feet(waited, again))
+            if (!found && !ArriveLaw.Feet(waited, again, floorless))
             {
                 if (Verbose && waited <= 0) Note?.Invoke("no room to appear near you: she waits for it");
                 return;
             }
             if (!found) at = target;
-            waited = askIn = 0;
             PutAt(f, at, target, ahead);
             // ...in a puff of smoke (raised before her new place goes out: the engine throws it where
             // the frame's placement puts her)
@@ -1078,6 +1097,8 @@ namespace Astra.Unity
         void PutAt(FrameContext f, Vector3 at, Vector3 target, Vector3 ahead)
         {
             var her = f.Her;
+            waited = floorless = 0;
+            waitedAt = float.NegativeInfinity; // the next time is a new wait
             her.Position = at;
             var back = Horizontal(target - at);
             her.Facing = back == Vector3.zero ? ahead : back;
