@@ -485,34 +485,6 @@ namespace Astra.Unity
             scale = Mathf.Clamp(gameScale * playersSize, 0.05f, 20f);
         }
 
-        /// <summary>Only pictures drawn from now on show her.</summary>
-        void ForgetPictures()
-        {
-            if (ring == null) return;
-            compositor?.Reset(ring.Counter);
-            shadow?.Reset(ring.Counter);
-            card.Reset(ring.Counter);
-        }
-
-        // An empty object of the scene the player was last in: gone with it. (Not the scene's own handle: its type
-        // is another one in newer Unity, and a level begun again has the same name.)
-        GameObject sceneMark;
-        float playerSeenAt = float.NegativeInfinity;
-
-        /// <summary>Another level, or the same one begun again (<see cref="ArriveLaw.Of"/>): she comes anew.</summary>
-        void StepArrival()
-        {
-            if (frame.Player == null) return;
-            float now = Time.unscaledTime, gone = now - playerSeenAt;
-            playerSeenAt = now;
-            bool newScene = sceneMark == null;
-            if (newScene) sceneMark = new GameObject("Astra (scene)") { hideFlags = HideFlags.HideInHierarchy };
-            var arrival = ArriveLaw.Of(newScene, gone);
-            if (arrival == ArriveLaw.Arrival.Same) return;
-            if (arrival == ArriveLaw.Arrival.New) her.Placed = false;
-            frame.Newcomer = her.Placed;
-        }
-
         static float Across(Vector3 v) => new Vector2(v.x, v.z).magnitude;
 
         /// <summary>A carrier that still exists (a destroyed one is none).</summary>
@@ -661,6 +633,34 @@ namespace Astra.Unity
             if (root != null)
                 foreach (var c in Compat.CollidersUnder(root))
                     ignore.Add(c.GetInstanceID());
+        }
+
+        /// <summary>Only pictures drawn from now on show her.</summary>
+        void ForgetPictures()
+        {
+            if (ring == null) return;
+            compositor?.Reset(ring.Counter);
+            shadow?.Reset(ring.Counter);
+            card.Reset(ring.Counter);
+        }
+
+        // An empty object of the scene the player was last in: gone with it. (Not the scene's own handle: its type
+        // is another one in newer Unity, and a level begun again has the same name.)
+        GameObject sceneMark;
+        float playerSeenAt = float.NegativeInfinity;
+
+        /// <summary>Another level, or the same one begun again (<see cref="ArriveLaw.Of"/>): she comes anew.</summary>
+        void StepArrival()
+        {
+            if (frame.Player == null) return;
+            float now = Time.unscaledTime, gone = now - playerSeenAt;
+            playerSeenAt = now;
+            bool newScene = sceneMark == null;
+            if (newScene) sceneMark = new GameObject("Astra (scene)") { hideFlags = HideFlags.HideInHierarchy };
+            var arrival = ArriveLaw.Of(newScene, gone);
+            if (arrival == ArriveLaw.Arrival.Same) return;
+            if (arrival == ArriveLaw.Arrival.New) her.Placed = false;
+            frame.Newcomer = her.Placed;
         }
 
         void OpenRing()
