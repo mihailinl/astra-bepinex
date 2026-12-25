@@ -210,6 +210,55 @@ public class FrameRingTests : IDisposable
         Assert.False(f.HasSun);
     }
 
+    /// <summary>Her stream's place is read behind flag 1024, only with 512 (nothing of her body) and no sun view there,
+    /// and only when it is whole.</summary>
+    [Fact]
+    public void her_streams_place_is_read_behind_flag_1024()
+    {
+        const int w = 4, h = 2;
+        const uint plain = FrameRing.FlagLinearDepth | FrameRing.FlagNoPlane3, star = plain | FrameRing.FlagNoBody | FrameRing.FlagStar;
+        long at = Header + 2 * Stride + 8L * w * h;
+        using var ring = FrameRing.Open(path);
+        long counter = 0, seen = 0;
+        RingFrame Next(uint flags)
+        {
+            Publish(2, counter: ++counter, host: 9, w: w, h: h, flags: flags);
+            Assert.True(ring.TryLatest(ref seen, out var f));
+            return f;
+        }
+        void Block(uint magic, uint bytes, double x, float vz)
+        {
+            Put(at, magic);
+            Put(at + 4, bytes);
+            Put(at + 8, x);
+            Put(at + 16, 1.5);
+            Put(at + 24, -7.25);
+            Put(at + 32, 0.5f);
+            Put(at + 36, 0f);
+            Put(at + 40, vz);
+        }
+        Block(0x53454F47, 64, 1000.125, -8);
+        var got = Next(star);
+        Assert.True(got.HasStar);
+        Assert.Equal((new Vec3(1000.125, 1.5, -7.25), new Vec3(0.5, 0, -8)), (got.Star.At, got.Star.Vel));
+        Assert.False(Next(plain | FrameRing.FlagNoBody).HasStar);
+        // The same, as the bytes an engine writes.
+        Convert.FromBase64String("R09FU0AAAAAAAAAAAESPQAAAAAAAAALAAAAAAAAAHEAAAABBAAAAPwAAQMA=").CopyTo(mem, at);
+        Assert.Equal((new Vec3(1000.5, -2.25, 7), new Vec3(8, 0.5, -3)), (Next(star).Star.At, Next(star).Star.Vel));
+        Assert.False(Next(plain | FrameRing.FlagStar).HasStar);
+        Assert.False(Next(star & ~FrameRing.FlagNoPlane3 | FrameRing.FlagSunView).HasStar);
+        Block(0x53454F47, 96, 1, 0); // a longer one of a later engine
+        Assert.True(Next(star).HasStar);
+        Block(0x53454F47, 32, 1, 0);
+        Assert.False(Next(star).HasStar);
+        Block(0x564E5553, 64, 1, 0);
+        Assert.False(Next(star).HasStar);
+        Block(0x53454F47, 64, double.NaN, 0);
+        Assert.False(Next(star).HasStar);
+        Block(0x53454F47, 64, 1, float.PositiveInfinity);
+        Assert.False(Next(star).HasStar);
+    }
+
     /// <summary>Her shadow caster is found through the descriptor's +112 offset behind flag 64, every
     /// array inside the slot; one whose arrays would run past the slot is not handed out.</summary>
     [Fact]

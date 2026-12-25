@@ -283,6 +283,7 @@ namespace Astra.Unity
             HoldDepth(compositor != null && compositor.Show ? main : null);
             // Where her picture is looked up from: the middle of her body, along her own up, from the
             // point her placement names (her feet, or a bone such as her hips: AnchorHeight).
+            if (compositor != null) compositor.Carrier = her.Placed ? Live(her.Carrier) : null;
             if (compositor != null)
                 compositor.HerCentre = her.Placed
                     ? her.Position + (her.Up ?? Vector3.up) * (HerHeight * scale * (float)(0.5 - AnchorHeight.Of(her.Anchor)))

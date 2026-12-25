@@ -57,6 +57,10 @@ namespace Astra.Unity
         /// as the camera moved relative to HER (<c>Reprojection.Rows</c>), and she may run with it.</summary>
         public Vector3 Her;
         public bool HasHer;
+        /// <summary>What carried her then (a ship, a lift; null for none), and where it stood.</summary>
+        public Transform Carrier;
+        public Vector3 CarrierPos;
+        public Quaternion CarrierTurn;
         /// <summary>Sent for her card in a 2D game (<see cref="WorldCard"/>), not for a camera of the game's.</summary>
         public bool Card;
     }
@@ -88,8 +92,8 @@ namespace Astra.Unity
         /// now (null if it cannot be sent, and <see cref="Refusal"/> says why). Its field of view and
         /// aspect are read off the camera's PROJECTION, which a game may set explicitly (a mirror's
         /// camera borrows the player camera's). <paramref name="her"/> is the middle of her body now,
-        /// kept with the camera (null while she is not placed).</summary>
-        public string Message(Camera cam, int maxHeight, int view = 0, Vector3? her = null)
+        /// kept with the camera (null while she is not placed), as is <paramref name="carrier"/>.</summary>
+        public string Message(Camera cam, int maxHeight, int view = 0, Vector3? her = null, Transform carrier = null)
         {
             Refusal = null;
             var pose = CameraPose.Of(cam);
@@ -124,6 +128,12 @@ namespace Astra.Unity
                 Her = her ?? default,
                 HasHer = her.HasValue,
             };
+            if (carrier != null)
+            {
+                shot.Carrier = carrier;
+                shot.CarrierPos = carrier.position;
+                shot.CarrierTurn = carrier.rotation;
+            }
             double fovY = 2 * Math.Atan(tanY) * (180 / Math.PI);
             string json = Messages.Cam(shot.Id, Wire.Of(shot.Pos), Wire.Of(shot.Fwd), Wire.Of(shot.Up), fovY, w, h, null, view);
             if (json != null) history.Put(shot.Id, Time.unscaledTime, shot);

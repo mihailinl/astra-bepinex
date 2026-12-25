@@ -126,6 +126,9 @@ namespace Astra.Unity
         /// while she is not): her picture is looked up through the plane there (<see cref="Reprojection"/>).</summary>
         public Vector3? HerCentre { get; set; }
 
+        /// <summary>What carries her now (a ship, a lift; null for none): her stream's own speed leaves it out.</summary>
+        public Transform Carrier { get; set; }
+
         /// <summary>How many times she was drawn into a camera, how many new pictures were taken from
         /// Astra, and how many draws were skipped because the picture held nothing of her (a cropped
         /// frame with no rectangle: she is out of view) — running counts, for the "where is she" line.</summary>
@@ -858,6 +861,22 @@ namespace Astra.Unity
         /// dot products are taken there).</summary>
         static Vec3 V(Vector3 a) => new Vec3(a.x, a.y, a.z);
 
+        /// <summary>How far what carried her when <paramref name="then"/> was sent has taken the point
+        /// <paramref name="at"/> since, while it carries her still.</summary>
+        Vec3 Carried(in Shot then, Vec3 at)
+        {
+            if (then.Carrier == null || Carrier != then.Carrier) return Vec3.Zero;
+            var p = new Vector3((float)at.X, (float)at.Y, (float)at.Z);
+            return V(Carrier.position + Carrier.rotation * Quaternion.Inverse(then.CarrierTurn) * (p - then.CarrierPos) - p);
+        }
+
+        /// <summary>The wire's axes to the game's (<see cref="Wire.Of"/> back), as <see cref="V"/> has them.</summary>
+        static StarPlace InGame(StarPlace s) => new StarPlace
+        {
+            At = new Vec3(s.At.X, s.At.Y, -s.At.Z),
+            Vel = new Vec3(s.Vel.X, s.Vel.Y, -s.Vel.Z),
+        };
+
         /// <summary>Put everything the pass reads for <paramref name="cam"/> in <paramref name="b"/>;
         /// false when there is nothing to show.</summary>
         bool Prepare(Camera cam, bool srp, bool intoTexture, bool depthTest, MaterialPropertyBlock b)
@@ -887,13 +906,20 @@ namespace Astra.Unity
             // the world as standing still shook her by the run. A camera turning where it stands keeps
             // the rotation exactly. Where the plane through her is no plane (her centre at the present
             // eye or behind the camera), this frame is not drawn: anything else throws her across.
-            if (!Reprojection.Rows(
-                    new Reprojection.View(V(then.Pos), V(then.Right), V(then.Up), V(then.Fwd)),
-                    then.HasHer ? V(then.Her) : (Vec3?)null,
-                    new Reprojection.View(V(now.Pos), V(right), V(up), V(fwd)),
-                    HerCentre.HasValue ? V(HerCentre.Value) : (Vec3?)null,
-                    out var r0, out var r1, out var r2, out var e))
-                return false;
+            // A picture of her stream alone goes by the stream (Reprojection.StarRows), not by her hidden body.
+            var viewThen = new Reprojection.View(V(then.Pos), V(then.Right), V(then.Up), V(then.Fwd));
+            var viewNow = new Reprojection.View(V(now.Pos), V(right), V(up), V(fwd));
+            var herThen = then.HasHer ? V(then.Her) : (Vec3?)null;
+            var herNow = HerCentre.HasValue ? V(HerCentre.Value) : (Vec3?)null;
+            Vec3 r0, r1, r2, e;
+            if ((v.Shown.Flags & FrameRing.FlagNoBody) != 0)
+            {
+                if (v.Shown.HasStar) SayOnce("her stream is moved by its own place and speed");
+                if (!Reprojection.StarRows(viewThen, herThen, viewNow, herNow, v.Shown.HasStar ? InGame(v.Shown.Star) : (StarPlace?)null,
+                        Time.unscaledTime - then.SentAt, v.Shown.HasStar ? Carried(then, InGame(v.Shown.Star).At) : Vec3.Zero, out r0, out r1, out r2, out e))
+                    return false;
+            }
+            else if (!Reprojection.Rows(viewThen, herThen, viewNow, herNow, out r0, out r1, out r2, out e)) return false;
             if (isMain(cam)) NoteAge(then, now);
             b.SetVector(IdRot0, new Vector4((float)r0.X, (float)r0.Y, (float)r0.Z, 0));
             b.SetVector(IdRot1, new Vector4((float)r1.X, (float)r1.Y, (float)r1.Z, 0));
