@@ -10,6 +10,9 @@ namespace Astra.Unity
     static class Wire
     {
         public static Vec3 Of(Vector3 v) => new Vec3(v.x, v.y, -v.z);
+
+        /// <summary>...and back: a point the engine names, in Unity's world.</summary>
+        public static Vector3 Back(Vec3 v) => new Vector3((float)v.X, (float)v.Y, (float)-v.Z);
     }
 
     /// <summary>

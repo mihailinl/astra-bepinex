@@ -133,6 +133,9 @@ namespace Astra.Unity
         Gait gait;
         // A teleport under way: vanishing in her puff, then how long until teleport_done.
         float vanishLeft, doneLeft;
+        // Her stream takes shape where it flies: her body is put there and stays till she is whole.
+        readonly GatherLaw gather = new GatherLaw();
+        bool gathering;
         // Not here yet: how long she has waited for room to appear in, and when she looks for it again (ArriveLaw).
         float waited, askIn, floorless, waitedAt = float.NegativeInfinity;
         // Her way round walls and through doors, when the integration gave a path hint (PathSteer), and round a
@@ -213,6 +216,19 @@ namespace Astra.Unity
                 Mathf.Asin(Mathf.Clamp(f.Camera.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg, target.x / person, target.z / person);
 
             if (doneLeft > 0 && (doneLeft -= dt) <= 0) f.Cues.Trigger("teleport_done");
+            var say = gather.Step(f.Gather, System.Environment.TickCount, dt);
+            if (say == GatherLaw.Say.Put && !PutAtHerStream(f, target, ahead)) gather.Refuse();
+            else if (say != GatherLaw.Say.Free)
+            {
+                vel.x = vel.z = 0;
+                gait.Stop();
+                feet.Step(f, her.Position);
+                gathering = true;
+                return;
+            }
+            // You are walking on: she goes with you at once, taking shape on the way, not once you are well off.
+            if (gathering && vanishLeft <= 0 && pace >= Walking) StartFollow(s, "her stream has come to her and you walk on");
+            gathering = false;
             if (vanishLeft > 0)
             {
                 // Vanishing in her puff: she stands in it, then is put near you.
@@ -1022,12 +1038,9 @@ namespace Astra.Unity
         /// all, the player's own feet (<see cref="ArriveLaw"/>). She arrives facing the player.</summary>
         void Teleport(FrameContext f, Vector3 target, Vector3 ahead)
         {
-            var her = f.Her;
-            var s = f.Follow;
-            float distance = Mathf.Max(s.KeepDistance * 1.3f, Mathf.Lerp(s.KeepDistance, s.FollowStart, 0.5f));
-            bool again = her.Placed, found = false;
+            bool again = f.Her.Placed, found = false;
             var at = target;
-            foreach (var t in ArriveLaw.Tries(distance, s.KeepDistance, f.Wider, waited, again))
+            foreach (var t in ArriveLaw.Tries(AppearsAt(f.Follow), f.Follow.KeepDistance, f.Wider, waited, again))
                 if (found = f.SpotAt(target, ahead, t.Distance, out at, t.Behind)) break;
             if (!found && !ArriveLaw.Feet(waited, again, floorless))
             {
@@ -1035,6 +1048,55 @@ namespace Astra.Unity
                 return;
             }
             if (!found) at = target;
+            PutAt(f, at, target, ahead);
+            // ...in a puff of smoke (raised before her new place goes out: the engine throws it where
+            // the frame's placement puts her)
+            f.Cues.Trigger("teleport_in");
+            doneLeft = PuffDone;
+        }
+
+        /// <summary>How far from the player she appears.</summary>
+        static float AppearsAt(FollowSettings s) =>
+            Mathf.Max(s.KeepDistance * 1.3f, Mathf.Lerp(s.KeepDistance, s.FollowStart, 0.5f));
+
+        /// <summary>
+        /// Her stream is about to take shape: her unseen body is put on its side of the player, facing them, with a
+        /// cut and no smoke; where she cannot stand there, at the spot she would appear at. False, and she is left
+        /// where she is, when there is neither.
+        /// </summary>
+        bool PutAtHerStream(FrameContext f, Vector3 target, Vector3 ahead)
+        {
+            var s = f.Follow;
+            var flies = Wire.Back(f.Gather.At.Value) - target;
+            flies.y = 0;
+            float off = flies.magnitude, distance = GatherLaw.Distance(off, s.KeepDistance, s.FollowStart);
+            var at = target;
+            // Right over you it has no side.
+            bool there = off > 0.1f && (f.TrySpotToward(target, flies / off, distance, out at)
+                || (f.Wider > 1 && f.TrySpotToward(target, flies / off, distance / f.Wider, out at)));
+            if (!there && !f.TrySpotNear(target, ahead, AppearsAt(s), out at))
+            {
+                if (Verbose) Note?.Invoke("gather: nowhere to stand near you; she takes shape where she is");
+                return false;
+            }
+            if (Verbose) Note?.Invoke($"gather: her stream {off:0.0} from you; put {Flat(at - target):0.0} from you, {(there ? "on its side" : "where she appears: no room on its side")}, {Flat(at - f.Her.Position):0.0} from where she was");
+            // Her smoke's first half was out: this is its other half.
+            bool vanishing = vanishLeft > 0;
+            PutAt(f, at, target, ahead);
+            if (vanishing)
+            {
+                f.Cues.Trigger("teleport_in");
+                doneLeft = PuffDone;
+            }
+            return true;
+        }
+
+        static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
+
+        /// <summary>Put at a spot with a cut, standing, facing the player.</summary>
+        void PutAt(FrameContext f, Vector3 at, Vector3 target, Vector3 ahead)
+        {
+            var her = f.Her;
             waited = floorless = 0;
             waitedAt = float.NegativeInfinity; // the next time is a new wait
             her.Position = at;
@@ -1051,10 +1113,6 @@ namespace Astra.Unity
             vanishLeft = 0;
             paths.Reset();
             BeginIdle(lookAround: false);
-            // ...in a puff of smoke (raised before her new place goes out: the engine throws it where
-            // the frame's placement puts her)
-            f.Cues.Trigger("teleport_in");
-            doneLeft = PuffDone;
         }
 
         // The frame she last waited by Hold or Halt, whether that was a halt, and whether she is turning to what

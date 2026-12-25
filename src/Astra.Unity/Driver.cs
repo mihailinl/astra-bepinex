@@ -416,6 +416,7 @@ namespace Astra.Unity
             frame.PlayersSize = playersSize;
             frame.HerHeight = HerHeight * scale;
             frame.CanRest = link != null && link.Names(RestLaw.Cap);
+            frame.Gather = link?.Gather;
 
             if (integration != null)
             {
