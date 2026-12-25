@@ -235,4 +235,22 @@ public class StandLawTests
             Assert.True(none <= 5, $"facing {faces}: no spot in {none} of 500 picks");
         }
     }
+
+    [Fact]
+    public void Her_paces_about_a_player_who_stands_go_by_her_size_alone()
+    {
+        // The pace a giant beside a giant had (2.26 of her own size: 1.1 to 1.9 units/s strolling, 1.2 to 3.8 walking
+        // up) is every other size's too, of her own metres.
+        const float giant = 2.26f;
+        Assert.InRange(giant * StandLaw.StrollSlowest, 1.05f, 1.2f);
+        Assert.InRange(giant * StandLaw.StrollFastest, 1.8f, 2.0f);
+        Assert.InRange(StandLaw.WalkUp(0.5f, giant), 1.1f, 1.3f);
+        Assert.InRange(StandLaw.WalkUp(30f, giant), 3.7f, 3.9f);
+        foreach (float size in new[] { 0.5f, 1f, 1.1f, 1.64f, giant })
+            for (float left = 0; left < 12; left += 0.25f)
+                Assert.Equal(StandLaw.WalkUp(left, 1), StandLaw.WalkUp(left * size, size) / size, 4);
+        // Never slower for being further off.
+        for (float left = 0; left < 12; left += 0.25f)
+            Assert.True(StandLaw.WalkUp(left + 0.25f, 1) >= StandLaw.WalkUp(left, 1));
+    }
 }

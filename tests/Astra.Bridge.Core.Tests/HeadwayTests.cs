@@ -196,7 +196,7 @@ public class HeadwayTests
         {
             float left = stopAt - x;
             // FollowBrain's walk-up: brisk far off, slowing into where she stops, nothing once there
-            float want = left > 0 ? Math.Min(Math.Min(3.8f, 1.2f + 0.35f * Math.Max(0, left - 1)), GaitLaw.ArriveSpeed(her.Speed, left) + 0.3f) : 0;
+            float want = left > 0 ? Math.Min(StandLaw.WalkUp(left, 1), GaitLaw.ArriveSpeed(her.Speed, left) + 0.3f) : 0;
             her.Step(want, 0, dt, Open);
             x += (float)Math.Cos(her.Heading) * her.Speed * dt;
             Assert.False(her.Held, $"held up walking up at {her.T:0.00} s, {left:0.00} short");

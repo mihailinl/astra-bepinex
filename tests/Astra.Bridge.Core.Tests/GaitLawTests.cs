@@ -529,7 +529,7 @@ public class GaitLawTests
                 if (behindAtStop == 0) behindAtStop = gap;
                 float left = gap - keep;
                 if (left <= 0.05f && caughtUpIn < 0) caughtUpIn = t - 6;
-                want = left <= 0 ? 0 : Math.Min(Math.Min(3.8f, 1.2f + Math.Max(0, left - 1f) * 0.35f), GaitLaw.ArriveSpeed(speed, left) + 0.3f);
+                want = left <= 0 ? 0 : Math.Min(StandLaw.WalkUp(left, 1), GaitLaw.ArriveSpeed(speed, left) + 0.3f);
             }
             GaitLaw.Step(ref heading, ref speed, ref change, want, 0, Dt);
             her += speed * Dt;
@@ -636,7 +636,7 @@ public class GaitLawTests
                 else
                 {
                     float left = apart - place - 0.5f;
-                    float want = Math.Min(Math.Min(3.8f, 1.2f + Math.Max(0, left - 1f) * 0.35f), GaitLaw.ArriveSpeed(speed, left) + 0.3f);
+                    float want = Math.Min(StandLaw.WalkUp(left, 1), GaitLaw.ArriveSpeed(speed, left) + 0.3f);
                     GaitLaw.Step(ref heading, ref speed, ref change, want, 0, Dt);
                 }
             }

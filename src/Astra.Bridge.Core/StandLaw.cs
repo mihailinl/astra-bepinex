@@ -23,9 +23,20 @@ namespace Astra.Bridge
         /// one turn of 200–310° in a second or so, and her body turned it all.</summary>
         internal const float LookBeforeStroll = 1.2f;
 
-        /// <summary>A stroll's pace, units/s: a slow walk about a person who stands. At 1.1 to 1.9 it was a brisk
-        /// walk round him (R.E.P.O.).</summary>
-        internal const float StrollSlowest = 0.9f, StrollFastest = 1.3f;
+        /// <summary>A stroll's pace, of her own metres a second (times her size in the game): an unhurried walk about
+        /// a person who stands, the same in every game. At 0.9 to 1.3 she looked busier in the games where she is a
+        /// person's size than where she is a giant beside a giant.</summary>
+        internal const float StrollSlowest = 0.5f, StrollFastest = 0.85f;
+
+        /// <summary>The player stopped: she walks up to where she stands beside them at this pace, faster by
+        /// <see cref="WalkUpPerUnit"/> a unit past <see cref="WalkUpFrom"/>, at most <see cref="WalkUpFastest"/>.
+        /// Of her own metres, as <see cref="StrollSlowest"/>.</summary>
+        internal const float WalkUpSlowest = 0.55f, WalkUpPerUnit = 0.35f, WalkUpFrom = 0.45f, WalkUpFastest = 1.7f;
+
+        /// <summary>Her pace walking up to a player who stands, units/s: <paramref name="left"/> units to go, her own
+        /// metre <paramref name="metre"/> units long.</summary>
+        internal static float WalkUp(float left, float metre) =>
+            Math.Min(metre * WalkUpFastest, metre * WalkUpSlowest + Math.Max(0, left - metre * WalkUpFrom) * WalkUpPerUnit);
 
         /// <summary>A stroll's way keeps this far outside your personal space, units.</summary>
         internal const float StrollClear = 0.2f;
