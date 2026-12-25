@@ -84,6 +84,17 @@ namespace Astra.Bridge
         internal static bool StrollClearsLens(float nearest, float startApart) =>
             nearest >= Math.Min(startApart, LensClear) - 0.05f;
 
+        /// <summary>Whether she may rest at (<paramref name="x"/>, <paramref name="z"/>), walking there from
+        /// (<paramref name="hx"/>, <paramref name="hz"/>): where a stroll may end (<see cref="StrollInPicture"/>), and
+        /// not past the camera on the way. A rest is long: off the picture's edge she was gone until you moved.</summary>
+        internal static bool RestInPicture(float lx, float lz, float px, float pz, float hx, float hz, float x, float z)
+        {
+            if (!StrollInPicture(lx, lz, px, pz, x, z)) return false;
+            float ax = px - lx, az = pz - lz, sx = hx - lx, sz = hz - lz;
+            return !Filmed((float)Math.Sqrt(ax * ax + az * az))
+                || StrollClearsLens(Nearest(hx, hz, x, z, lx, lz), (float)Math.Sqrt(sx * sx + sz * sz));
+        }
+
         /// <summary>Whether she turns to you this frame, standing: you are <paramref name="off"/> degrees off her
         /// facing, <paramref name="near"/> her or not; <paramref name="lookingAround"/> (after a stroll) she does not
         /// start.</summary>

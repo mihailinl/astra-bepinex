@@ -187,6 +187,32 @@ public class StandLawTests
     }
 
     [Fact]
+    public void Filmed_from_behind_she_rests_in_the_picture()
+    {
+        // Valheim: the camera 4 behind the player, she 2.7 ahead of him; she sat down 73 degrees off the camera's line.
+        const float lx = -260.3f, lz = -56.8f, px = -256.8f, pz = -58.8f;
+        Assert.False(StandLaw.RestInPicture(lx, lz, px, pz, -254.1f, -58f, -255.6f, -54.1f));
+        Assert.True(StandLaw.RestInPicture(lx, lz, px, pz, -254.1f, -58f, -252.4f, -58.5f));
+        // Where she stands, seen: there; behind the camera and off across its lens: not.
+        Assert.True(StandLaw.RestInPicture(lx, lz, px, pz, -254.1f, -58f, -254.1f, -58f));
+        Assert.False(StandLaw.RestInPicture(-4f, 0, 0, 0, -6f, 0.2f, 2f, -1.2f));
+        // Your own eyes: anywhere.
+        Assert.True(StandLaw.RestInPicture(0, 0, 0, 0, 2f, 0, -3f, 0));
+        // Drawn as the follower draws them (80, all round you, 1.9 to 5 off): some of them always are.
+        var rng = new Random(7919);
+        for (int n = 0; n < 500; n++)
+        {
+            int seen = 0;
+            for (int i = 0; i < 80; i++)
+            {
+                double a = rng.NextDouble() * 2 * Math.PI, d = 1.9 + 3.1 * rng.NextDouble();
+                if (StandLaw.RestInPicture(-4f, 0, 0, 0, 2f, 1f, (float)(d * Math.Cos(a)), (float)(d * Math.Sin(a)))) seen++;
+            }
+            Assert.True(seen >= 4, $"{seen}");
+        }
+    }
+
+    [Fact]
     public void Filmed_from_behind_there_is_nearly_always_a_spot_to_stroll_to()
     {
         // As the follower draws them: 60 spots 1.9 to 5 off you, 60 % of them within 75 degrees of where you look; whichever
