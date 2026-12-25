@@ -141,11 +141,16 @@ namespace Astra.Unity
             // decided, once: the start's line (Hooks.Compositing) and the hooks' StandDown.
             inGraph = srp && (hdrp ? HdrpHook.Ensure(cam, compositor) : UrpHook.Enqueue(cam, compositor));
         }
+        float headAt; // when PlayersHead was last asked
         Vec3? PlayersHead(Camera cam)
         {
             var you = frame.Player ?? default(PlayerInfo);
+            // (Not Time.unscaledDeltaTime: nothing else here names it, and a game that stripped it would lose her whole
+            // picture's sending to this line.) After a pause in it, a frame's worth.
+            float now = Time.unscaledTime, dt = Mathf.Min(now - headAt, 0.1f);
+            headAt = now;
             return eyes.Head(you.Root == null ? 0 : you.Root.GetInstanceID(), Wire.Of(you.Feet), you.Height, you.Grounded,
-                Wire.Of(cam.transform.position), Time.unscaledDeltaTime);
+                Wire.Of(cam.transform.position), dt);
         }
         void OnEndCamera(Camera cam)
         {
