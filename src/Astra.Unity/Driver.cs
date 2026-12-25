@@ -79,6 +79,8 @@ namespace Astra.Unity
         /// and the player's own beside it (<see cref="BridgeLink.HerSize"/>), eased.</summary>
         float gameScale = 1, playersSize = 1;
         readonly HurryLaw hurry = new HurryLaw();
+        /// <summary>The player's head, where the camera is not their eyes.</summary>
+        readonly EyesLaw eyes = new EyesLaw();
         // Her size from the player's height (MatchPlayerHeight): the size in force, a new one waiting
         // to prove itself steady, and since when.
         float matched = -1, pending, pendingSince;
