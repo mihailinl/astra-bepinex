@@ -146,6 +146,9 @@ namespace Astra.Unity
         }
         AgeTally age;
 
+        /// <summary>There is a picture of her for the main view, new or not.</summary>
+        public bool HasPicture => views.TryGetValue(0, out var v) && v.Have;
+
         /// <summary>The tally since the last call, and start a new one.</summary>
         public AgeTally TakeAge()
         {

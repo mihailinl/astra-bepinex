@@ -85,8 +85,8 @@ namespace Astra.Unity
 
         /// <summary>How long the last picture goes on being shown while no newer one comes, s. An engine that
         /// stands still for a moment (a loaded processor) leaves her standing in her last pose; by the second
-        /// above she was gone from the game until its next picture. Longer than this it is no moment.</summary>
-        const double LastPictureFor = 10;
+        /// above she was gone from the game until its next picture. She stands still meanwhile (<see cref="StillLaw"/>).</summary>
+        const double LastPictureFor = StillLaw.For;
 
         /// <summary>Why the last <see cref="Message"/> refused its camera, as a line for the log; null
         /// when it built a message, or when the protocol's builder refused it instead (then
