@@ -172,11 +172,11 @@ namespace Astra.Bridge
 
         /// <summary>Something of her own is due: whether it is a visit to their lens, by a <paramref name="roll"/> of
         /// 0..1. Once it is, it stays one while she finds no place there, <see cref="VisitWaits"/> long. Not the one
-        /// she did last.</summary>
+        /// she did last: warmed up last, she tries for their lens long enough for a rest to come between.</summary>
         internal bool Visits(double roll)
         {
             if (visitSince == null && last != Camera && (last == Play || roll < CameraChance)) visitSince = awayFor;
-            return visitSince != null && awayFor - visitSince.Value <= VisitWaits;
+            return visitSince != null && awayFor - visitSince.Value <= VisitWaits + (last == Play ? 2 * Every : 0);
         }
 
         /// <summary>Something of her own begins.</summary>

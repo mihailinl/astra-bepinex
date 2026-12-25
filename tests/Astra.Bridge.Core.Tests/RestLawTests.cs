@@ -86,8 +86,14 @@ public class RestLawTests
         Assert.False(r.Visits(0));
         r.Did(RestLaw.Play);
         Assert.True(r.Visits(0.99));
-        // No place before their lens all that while: she warms up again rather than do nothing.
+        // No place before their lens all that while: she warms up again, once a rest had its turn...
         for (float t = 0; t < RestLaw.VisitWaits + 1; t += 0.1f) r.Step(0.1f, true, 90);
+        Assert.True(r.Visits(0.99));
+        r.Did(RestLaw.Floor);
+        Assert.False(r.Visits(0.99));
+        // ...or found no place either: rather than do nothing.
+        r.Did(RestLaw.Play);
+        for (float t = 0; t < 2 * RestLaw.Every; t += 0.1f) r.Step(0.1f, true, 90);
         Assert.False(r.Visits(0.99));
     }
 
@@ -127,7 +133,7 @@ public class RestLawTests
         r.Began();
         r.Step(0.1f, true, 90);
         Assert.Equal(Pastime.Stroll, r.Pick(0));
-        for (float t = 0; t < RestLaw.Every; t += 0.1f) r.Step(0.1f, true, 90);
+        for (float t = 0; t < 2 * RestLaw.Every; t += 0.1f) r.Step(0.1f, true, 90);
         Assert.Equal(Pastime.Rest, r.Pick(0));
     }
 
