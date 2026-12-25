@@ -424,9 +424,9 @@ namespace Astra.Bridge
             m != null && m.TryGetValue("inbox", out var v) && v is string s && s.Length > 0 ? s : null;
 
         /// <summary>Her size a hello reply (<c>size</c>) or a <c>{"t":"size","k":…}</c> message names,
-        /// beside the size this game gives her; 1 when absent or no size.</summary>
+        /// beside the size this game gives her, held to the slider's (<see cref="SizeLaw"/>); 1 when absent or no size.</summary>
         public static float SizeOf(Dictionary<string, object> m, string key) =>
-            m != null && m.TryGetValue(key, out var v) && v is double k && k >= 0.05 && k <= 20 ? (float)k : 1f;
+            m != null && m.TryGetValue(key, out var v) && v is double k ? SizeLaw.Said(k) : 1f;
 
         /// <summary>
         /// <c>clip_ready</c>: a move captured from the game, written into the capture inbox the hello
