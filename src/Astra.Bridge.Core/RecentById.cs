@@ -51,14 +51,7 @@ namespace Astra.Bridge
         /// <see cref="MaxAge"/> at time <paramref name="now"/>.</summary>
         public bool Find(long id, double now, out T value)
         {
-            var e = ring[Slot(id)];
-            if (id != 0 && e.Id == id && now - e.At <= MaxAge)
-            {
-                value = e.Value;
-                return true;
-            }
-            value = default;
-            return false;
+            return FindWithin(id, now, MaxAge, out value);
         }
 
         /// <summary>The value put as <paramref name="id"/>, while it is still held, however old: for the
@@ -68,6 +61,21 @@ namespace Astra.Bridge
         {
             var e = ring[Slot(id)];
             if (id != 0 && e.Id == id)
+            {
+                value = e.Value;
+                return true;
+            }
+            value = default;
+            return false;
+        }
+
+        /// <summary>The value put as <paramref name="id"/>, while it is still held and no older than
+        /// <paramref name="age"/> at time <paramref name="now"/>, whatever <see cref="MaxAge"/> is: for the
+        /// picture on screen when no newer one comes for a while (an engine that stood still).</summary>
+        public bool FindWithin(long id, double now, double age, out T value)
+        {
+            var e = ring[Slot(id)];
+            if (id != 0 && e.Id == id && now - e.At <= age)
             {
                 value = e.Value;
                 return true;

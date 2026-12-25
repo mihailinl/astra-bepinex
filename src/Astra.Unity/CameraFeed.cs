@@ -71,17 +71,22 @@ namespace Astra.Unity
     /// </summary>
     sealed class CameraFeed
     {
-        /// <summary>Every camera sent in the last second (unscaled time), up to 1024 of them: a picture
+        /// <summary>Every camera sent in the last second (unscaled time), up to 4096 of them: a picture
         /// comes back about one engine frame plus a GPU readback later, whatever the game's frame rate.
         /// Held by AGE: the last 64 cameras were less than 0.2 s at several hundred FPS, and every
         /// picture then came back for a camera already forgotten (see <see cref="RecentById{T}"/>).</summary>
-        readonly RecentById<Shot> history = new RecentById<Shot>(1024, 1.0);
+        readonly RecentById<Shot> history = new RecentById<Shot>(4096, 1.0);
         long next;
 
         /// <summary>The newest cameras are found however old they are: a game frozen for more than a
         /// second (loading a world) sends none meanwhile, and the picture that comes back after it is
         /// still drawn for one of them — by age alone she was gone until the game ran again.</summary>
         const int NewestFoundAtAnyAge = 8;
+
+        /// <summary>How long the last picture goes on being shown while no newer one comes, s. An engine that
+        /// stands still for a moment (a loaded processor) leaves her standing in her last pose; by the second
+        /// above she was gone from the game until its next picture. Longer than this it is no moment.</summary>
+        const double LastPictureFor = 10;
 
         /// <summary>Why the last <see cref="Message"/> refused its camera, as a line for the log; null
         /// when it built a message, or when the protocol's builder refused it instead (then
@@ -180,5 +185,8 @@ namespace Astra.Unity
         public bool Find(long id, out Shot shot) =>
             history.Find(id, Time.unscaledTime, out shot)
             || (id > next - NewestFoundAtAnyAge && id <= next && history.FindHeld(id, out shot));
+
+        /// <summary>The camera of the last picture there is, up to <see cref="LastPictureFor"/> old.</summary>
+        public bool FindLast(long id, out Shot shot) => history.FindWithin(id, Time.unscaledTime, LastPictureFor, out shot);
     }
 }
