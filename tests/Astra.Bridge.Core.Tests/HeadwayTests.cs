@@ -203,6 +203,28 @@ public class HeadwayTests
         }
     }
 
+    [Theory]
+    [InlineData(0.25f)]
+    [InlineData(0.5f)]
+    [InlineData(1f)]
+    [InlineData(2.26f)]
+    public void Her_slowest_stroll_into_a_wall_ends_whatever_her_size(float size)
+    {
+        const float dt = 1f / 60;
+        var her = new Her();
+        her.Headway.Metre = size;
+        while (her.T < 5 && !her.Headway.HeldUp(Headway.StrollEndsAfter)) her.Step(size * StandLaw.StrollSlowest, 0, dt, Wall);
+        Assert.InRange(her.T, Headway.StrollEndsAfter - 0.01f, 1.5f);
+        // ...and the same stroll with nothing in its way is none
+        her = new Her();
+        her.Headway.Metre = size;
+        while (her.T < 5)
+        {
+            her.Step(size * StandLaw.StrollSlowest, 0, dt, Open);
+            Assert.False(her.Held, $"held up in the open at {her.T:0.00} s");
+        }
+    }
+
     [Fact]
     public void Wanting_to_go_with_her_stride_stopped_says_nothing()
     {
@@ -214,7 +236,7 @@ public class HeadwayTests
         for (int i = 0; i < 3 * 60; i++) h.Add(dt, 3f, 0.0005f, 0, -0.0001f, 0);
         Assert.False(h.HeldUp(Headway.TeleportAfter, out float during, out float stepped, out float got));
         Assert.True(got < 0.5f * stepped, "the case the note's own share would have reported");
-        Assert.False(Headway.Stepping(stepped, during));
+        Assert.False(h.Stepping(stepped, during));
     }
 
     [Fact]
