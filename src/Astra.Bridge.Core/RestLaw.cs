@@ -52,6 +52,9 @@ namespace Astra.Bridge
         /// each side of her feet it takes, at her authored size.</summary>
         internal const double LieChance = 0.15;
         internal const float LieRoom = 0.75f;
+        /// <summary>Having sat on open floor last, with no wall near: she lies down this often, else the warm-up takes
+        /// the rest's turn. So she does not sit twice on end, and lies down in one rest of four or five there.</summary>
+        internal const double LieAfterSitting = 0.45;
         /// <summary>She has stood this long before she sits: told so while she still walks up to her spot, her set
         /// would not take it (its rests begin from standing).</summary>
         internal const float Still = 0.5f;
@@ -106,6 +109,7 @@ namespace Astra.Bridge
         }
 
         float awayFor, yaw, tilt, x, z, again, own;
+        string last; // what she did last, whichever of the tokens
         float? visitSince; // she means to visit their lens: since they had been away this long
         bool haveYaw;
 
@@ -143,12 +147,36 @@ namespace Astra.Bridge
         /// <summary>A rest begins.</summary>
         internal void Began() => again = Every;
 
+        /// <summary>She is at it: a rest, or something of her own. The next one is another, where there is one.</summary>
+        internal void Did(string token) => last = token;
+
+        /// <summary>The rests to try for, the first that has a place near them is the one: by a wall before the floor
+        /// or not, one that <paramref name="lies"/> or <paramref name="leans"/> or not, as the rolls fell. What she did
+        /// last comes after all the others: again only where nothing else has a place. After sitting on the floor: a
+        /// wall, else she lies down or warms up, by <paramref name="after"/>, a roll of 0..1
+        /// (<see cref="LieAfterSitting"/>; <see cref="Play"/> needs no place).</summary>
+        internal string[] Order(bool wallFirst, bool lies, bool leans, double after)
+        {
+            var walls = leans ? new[] { Lean, Wall } : last == Wall ? new[] { Wall, Lean } : new[] { Wall };
+            var order = new System.Collections.Generic.List<string>(walls);
+            if (last == Floor)
+            {
+                if (after < LieAfterSitting) order.Add(Lie);
+                order.Add(Play);
+                return order.ToArray();
+            }
+            order.InsertRange(wallFirst ? order.Count : 0, lies ? new[] { Lie, Floor } : new[] { Floor });
+            if (order.Remove(last)) order.Add(last);
+            return order.ToArray();
+        }
+
         /// <summary>Something of her own is due: whether it is a visit to their lens, by a <paramref name="roll"/> of
-        /// 0..1. Once it is, it stays one while she finds no place there, <see cref="VisitWaits"/> long.</summary>
+        /// 0..1. Once it is, it stays one while she finds no place there, <see cref="VisitWaits"/> long. Not the one
+        /// she did last: warmed up last, she tries for their lens long enough for a rest to come between.</summary>
         internal bool Visits(double roll)
         {
-            if (visitSince == null && roll < CameraChance) visitSince = awayFor;
-            return visitSince != null && awayFor - visitSince.Value <= VisitWaits;
+            if (visitSince == null && last != Camera && (last == Play || roll < CameraChance)) visitSince = awayFor;
+            return visitSince != null && awayFor - visitSince.Value <= VisitWaits + (last == Play ? 2 * Every : 0);
         }
 
         /// <summary>Something of her own begins.</summary>
