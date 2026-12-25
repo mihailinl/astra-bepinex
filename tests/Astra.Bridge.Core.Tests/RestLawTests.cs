@@ -29,6 +29,62 @@ public class RestLawTests
         Assert.Equal(Pastime.Stroll, r.Pick(RestLaw.RestChance + RestLaw.OwnChance + 0.01));
     }
 
+    /// <summary>A long time away: the rests taken one after another, where only <paramref name="fit"/> have a place.</summary>
+    static System.Collections.Generic.List<string> Rests(int count, params string[] fit)
+    {
+        var r = new RestLaw();
+        var rng = new Random(7);
+        var taken = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < count; i++)
+        {
+            var order = r.Order(rng.NextDouble() < RestLaw.WallChance, rng.NextDouble() < RestLaw.LieChance, rng.NextDouble() < RestLaw.LeanChance);
+            string token = Array.Find(order, t => Array.IndexOf(fit, t) >= 0);
+            if (token == null) continue;
+            r.Did(token);
+            taken.Add(token);
+        }
+        return taken;
+    }
+
+    [Theory]
+    [InlineData(RestLaw.Floor, RestLaw.Lie)]
+    [InlineData(RestLaw.Floor, RestLaw.Wall)]
+    [InlineData(RestLaw.Wall, RestLaw.Lean)]
+    [InlineData(RestLaw.Floor, RestLaw.Lie, RestLaw.Wall)]
+    [InlineData(RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean)]
+    public void The_same_rest_never_comes_twice_on_end_where_another_has_a_place(params string[] fit)
+    {
+        var taken = Rests(1000, fit);
+        Assert.Equal(1000, taken.Count);
+        for (int i = 1; i < taken.Count; i++) Assert.NotEqual(taken[i - 1], taken[i]);
+        foreach (var token in fit) Assert.Contains(token, taken);
+    }
+
+    [Theory]
+    [InlineData(RestLaw.Floor)]
+    [InlineData(RestLaw.Wall)]
+    public void The_only_rest_with_a_place_comes_again_and_again(string only) => Assert.Equal(1000, Rests(1000, only).Count);
+
+    [Fact]
+    public void She_lies_down_seldom_where_there_is_a_wall()
+    {
+        var taken = Rests(4000, RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean);
+        Assert.InRange(taken.FindAll(t => t == RestLaw.Lie).Count / 4000.0, 0.02, 0.15);
+    }
+
+    [Fact]
+    public void Her_visit_and_her_warm_up_take_turns_when_nothing_came_between()
+    {
+        var r = Away(RestLaw.OwnAfter + 2);
+        r.Did(RestLaw.Camera);
+        Assert.False(r.Visits(0));
+        r.Did(RestLaw.Play);
+        Assert.True(r.Visits(0.99));
+        // No place before their lens all that while: she warms up again rather than do nothing.
+        for (float t = 0; t < RestLaw.VisitWaits + 1; t += 0.1f) r.Step(0.1f, true, 90);
+        Assert.False(r.Visits(0.99));
+    }
+
     [Fact]
     public void A_step_or_a_look_about_says_they_are_here()
     {

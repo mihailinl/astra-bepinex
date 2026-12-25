@@ -734,12 +734,18 @@ namespace Astra.Unity
                         var lens = f.Camera.transform.position;
                         bool Seen(Vector3 at) => StandLaw.RestInPicture(lens.x, lens.z, you.x, you.z, her.Position.x, her.Position.z, at.x, at.z);
                         bool Reach(Vector3 at) => Seen(at) && WalkableTo(f, feet, her.Position, at) && ClearTo(f, her.Position, at);
-                        bool ByWall() => WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, RestLaw.Far, Range(0, 360f), rng.NextDouble(), Reach, out var spot)
-                            && GoSit(spot, spot.Tall && rng.NextDouble() < RestLaw.LeanChance ? RestLaw.Lean : RestLaw.Wall);
-                        bool lies = rng.NextDouble() < RestLaw.LieChance;
-                        bool OnFloor() => (lies && FloorSpot(f, you, Seen, Reach, true, out var spot) && GoSit(spot, RestLaw.Lie))
-                            || (FloorSpot(f, you, Seen, Reach, false, out spot) && GoSit(spot, RestLaw.Floor));
-                        bool found = rng.NextDouble() < RestLaw.WallChance ? ByWall() || OnFloor() : OnFloor() || ByWall();
+                        bool? walled = null; // looked for once: the place by a wall is the same for both ways to rest there
+                        WallSpot byWall = default;
+                        bool Fits(string token, out WallSpot spot)
+                        {
+                            if (token == RestLaw.Lie || token == RestLaw.Floor) return FloorSpot(f, you, Seen, Reach, token == RestLaw.Lie, out spot);
+                            walled ??= WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, RestLaw.Far, Range(0, 360f), rng.NextDouble(), Reach, out byWall);
+                            spot = byWall;
+                            return walled.Value && (token == RestLaw.Wall || byWall.Tall);
+                        }
+                        bool found = false;
+                        foreach (var token in away.Order(rng.NextDouble() < RestLaw.WallChance, rng.NextDouble() < RestLaw.LieChance, rng.NextDouble() < RestLaw.LeanChance))
+                            if (found = Fits(token, out var spot) && GoSit(spot, token)) break;
                         if (!found)
                         {
                             if (Verbose) Note?.Invoke("rest: nowhere to sit near you");
@@ -760,6 +766,7 @@ namespace Astra.Unity
                         return false;
                     }
                     away.BeganOwn();
+                    away.Did(RestLaw.Play);
                     f.Cues.Trigger(RestLaw.Play);
                     idleLeft = RestLaw.PlayFor;
                     if (Verbose) Note?.Invoke($"rest: {RestLaw.Play} (you have been away {away.AwayFor:0} s)");
@@ -862,6 +869,7 @@ namespace Astra.Unity
             restToken = token;
             restLeft = token == RestLaw.Camera ? RestLaw.VisitFor : Range(RestLaw.Shortest, RestLaw.Longest);
             restCues = f.Cues;
+            away.Did(token);
             f.Cues.Trigger(token);
             if (Verbose) Note?.Invoke($"rest: {token} for {restLeft:0} s (you have been away {away.AwayFor:0} s)");
         }

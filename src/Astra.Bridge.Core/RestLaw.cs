@@ -106,6 +106,7 @@ namespace Astra.Bridge
         }
 
         float awayFor, yaw, tilt, x, z, again, own;
+        string last; // what she did last, whichever of the tokens
         float? visitSince; // she means to visit their lens: since they had been away this long
         bool haveYaw;
 
@@ -143,11 +144,30 @@ namespace Astra.Bridge
         /// <summary>A rest begins.</summary>
         internal void Began() => again = Every;
 
+        /// <summary>She is at it: a rest, or something of her own. The next one is another, where there is one.</summary>
+        internal void Did(string token) => last = token;
+
+        /// <summary>The rests to try for, the first that has a place near them is the one: by a wall before the floor
+        /// or not, one that <paramref name="lies"/> or <paramref name="leans"/> or not, as the rolls fell. What she did
+        /// last comes after all the others: again only where nothing else has a place. After sitting on the floor she
+        /// takes a wall before she lies down, which stays seldom where there is one.</summary>
+        internal string[] Order(bool wallFirst, bool lies, bool leans)
+        {
+            var walls = leans ? new[] { Lean, Wall } : last == Wall ? new[] { Wall, Lean } : new[] { Wall };
+            var floors = lies ? new[] { Lie, Floor } : last == Floor ? new[] { Floor, Lie } : new[] { Floor };
+            bool wallsFirst = wallFirst || (last == Floor && !lies);
+            var order = new System.Collections.Generic.List<string>(wallsFirst ? walls : floors);
+            order.AddRange(wallsFirst ? floors : walls);
+            if (order.Remove(last)) order.Add(last);
+            return order.ToArray();
+        }
+
         /// <summary>Something of her own is due: whether it is a visit to their lens, by a <paramref name="roll"/> of
-        /// 0..1. Once it is, it stays one while she finds no place there, <see cref="VisitWaits"/> long.</summary>
+        /// 0..1. Once it is, it stays one while she finds no place there, <see cref="VisitWaits"/> long. Not the one
+        /// she did last.</summary>
         internal bool Visits(double roll)
         {
-            if (visitSince == null && roll < CameraChance) visitSince = awayFor;
+            if (visitSince == null && last != Camera && (last == Play || roll < CameraChance)) visitSince = awayFor;
             return visitSince != null && awayFor - visitSince.Value <= VisitWaits;
         }
 
