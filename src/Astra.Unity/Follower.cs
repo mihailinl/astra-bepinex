@@ -738,14 +738,16 @@ namespace Astra.Unity
                         WallSpot byWall = default;
                         bool Fits(string token, out WallSpot spot)
                         {
+                            spot = default;
+                            if (token == RestLaw.Play) return true;
                             if (token == RestLaw.Lie || token == RestLaw.Floor) return FloorSpot(f, you, Seen, Reach, token == RestLaw.Lie, out spot);
                             walled ??= WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, RestLaw.Far, Range(0, 360f), rng.NextDouble(), Reach, out byWall);
                             spot = byWall;
                             return walled.Value && (token == RestLaw.Wall || byWall.Tall);
                         }
                         bool found = false;
-                        foreach (var token in away.Order(rng.NextDouble() < RestLaw.WallChance, rng.NextDouble() < RestLaw.LieChance, rng.NextDouble() < RestLaw.LeanChance))
-                            if (found = Fits(token, out var spot) && GoSit(spot, token)) break;
+                        foreach (var token in away.Order(rng.NextDouble() < RestLaw.WallChance, rng.NextDouble() < RestLaw.LieChance, rng.NextDouble() < RestLaw.LeanChance, rng.NextDouble()))
+                            if (found = Fits(token, out var spot) && (token == RestLaw.Play ? WarmUp(f) : GoSit(spot, token))) break;
                         if (!found)
                         {
                             if (Verbose) Note?.Invoke("rest: nowhere to sit near you");
@@ -766,14 +768,20 @@ namespace Astra.Unity
                         return false;
                     }
                     away.BeganOwn();
-                    away.Did(RestLaw.Play);
-                    f.Cues.Trigger(RestLaw.Play);
-                    idleLeft = RestLaw.PlayFor;
-                    if (Verbose) Note?.Invoke($"rest: {RestLaw.Play} (you have been away {away.AwayFor:0} s)");
-                    return true;
+                    return WarmUp(f);
                 default:
                     return false;
             }
+        }
+
+        /// <summary>She warms up where she stands (<see cref="RestLaw.Play"/>).</summary>
+        bool WarmUp(FrameContext f)
+        {
+            away.Did(RestLaw.Play);
+            f.Cues.Trigger(RestLaw.Play);
+            idleLeft = RestLaw.PlayFor;
+            if (Verbose) Note?.Invoke($"rest: {RestLaw.Play} (you have been away {away.AwayFor:0} s)");
+            return true;
         }
 
         /// <summary>She walks to <paramref name="spot"/> and rests there (<see cref="Rest"/>, once she is at it).</summary>

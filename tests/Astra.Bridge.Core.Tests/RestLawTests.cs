@@ -29,7 +29,8 @@ public class RestLawTests
         Assert.Equal(Pastime.Stroll, r.Pick(RestLaw.RestChance + RestLaw.OwnChance + 0.01));
     }
 
-    /// <summary>A long time away: the rests taken one after another, where only <paramref name="fit"/> have a place.</summary>
+    /// <summary>A long time away: the rests taken one after another, where only <paramref name="fit"/> have a place
+    /// (the warm-up needs none).</summary>
     static System.Collections.Generic.List<string> Rests(int count, params string[] fit)
     {
         var r = new RestLaw();
@@ -37,8 +38,8 @@ public class RestLawTests
         var taken = new System.Collections.Generic.List<string>();
         for (int i = 0; i < count; i++)
         {
-            var order = r.Order(rng.NextDouble() < RestLaw.WallChance, rng.NextDouble() < RestLaw.LieChance, rng.NextDouble() < RestLaw.LeanChance);
-            string token = Array.Find(order, t => Array.IndexOf(fit, t) >= 0);
+            var order = r.Order(rng.NextDouble() < RestLaw.WallChance, rng.NextDouble() < RestLaw.LieChance, rng.NextDouble() < RestLaw.LeanChance, rng.NextDouble());
+            string token = Array.Find(order, t => t == RestLaw.Play || Array.IndexOf(fit, t) >= 0);
             if (token == null) continue;
             r.Did(token);
             taken.Add(token);
@@ -46,13 +47,16 @@ public class RestLawTests
         return taken;
     }
 
+    static double Share(System.Collections.Generic.List<string> taken, string token) => taken.FindAll(t => t == token).Count / (double)taken.Count;
+
     [Theory]
+    [InlineData(RestLaw.Floor)]
     [InlineData(RestLaw.Floor, RestLaw.Lie)]
     [InlineData(RestLaw.Floor, RestLaw.Wall)]
     [InlineData(RestLaw.Wall, RestLaw.Lean)]
     [InlineData(RestLaw.Floor, RestLaw.Lie, RestLaw.Wall)]
     [InlineData(RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean)]
-    public void The_same_rest_never_comes_twice_on_end_where_another_has_a_place(params string[] fit)
+    public void The_same_rest_never_comes_twice_on_end_where_there_is_another(params string[] fit)
     {
         var taken = Rests(1000, fit);
         Assert.Equal(1000, taken.Count);
@@ -60,16 +64,18 @@ public class RestLawTests
         foreach (var token in fit) Assert.Contains(token, taken);
     }
 
-    [Theory]
-    [InlineData(RestLaw.Floor)]
-    [InlineData(RestLaw.Wall)]
-    public void The_only_rest_with_a_place_comes_again_and_again(string only) => Assert.Equal(1000, Rests(1000, only).Count);
+    [Fact]
+    public void The_only_rest_there_is_comes_again_and_again() => Assert.Equal(1, Share(Rests(1000, RestLaw.Wall), RestLaw.Wall));
 
     [Fact]
-    public void She_lies_down_seldom_where_there_is_a_wall()
+    public void She_sits_more_than_she_lies_down()
     {
-        var taken = Rests(4000, RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean);
-        Assert.InRange(taken.FindAll(t => t == RestLaw.Lie).Count / 4000.0, 0.02, 0.15);
+        // Open floor: she sits in half of them, lies down in a quarter at most.
+        var open = Rests(4000, RestLaw.Floor, RestLaw.Lie);
+        Assert.InRange(Share(open, RestLaw.Lie), 0.17, 0.27);
+        Assert.InRange(Share(open, RestLaw.Floor), 0.4, 0.6);
+        // By a wall it stays seldom.
+        Assert.InRange(Share(Rests(4000, RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean), RestLaw.Lie), 0.02, 0.15);
     }
 
     [Fact]
