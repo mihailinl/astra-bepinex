@@ -862,7 +862,9 @@ namespace Astra.Unity
         static Vec3 V(Vector3 a) => new Vec3(a.x, a.y, a.z);
 
         /// <summary>How far what carried her when <paramref name="then"/> was sent has taken the point
-        /// <paramref name="at"/> since, while it carries her still.</summary>
+        /// <paramref name="at"/> since, while it carries her still. Asked only when something carried her, and never
+        /// inlined: a game that stripped Quaternion.Inverse would otherwise fail at the first draw of her.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         Vec3 Carried(in Shot then, Vec3 at)
         {
             if (then.Carrier == null || Carrier != then.Carrier) return Vec3.Zero;
@@ -916,7 +918,7 @@ namespace Astra.Unity
             {
                 if (v.Shown.HasStar) SayOnce("her stream is moved by its own place and speed");
                 if (!Reprojection.StarRows(viewThen, herThen, viewNow, herNow, v.Shown.HasStar ? InGame(v.Shown.Star) : (StarPlace?)null,
-                        Time.unscaledTime - then.SentAt, v.Shown.HasStar ? Carried(then, InGame(v.Shown.Star).At) : Vec3.Zero, out r0, out r1, out r2, out e))
+                        Time.unscaledTime - then.SentAt, v.Shown.HasStar && then.Carrier != null ? Carried(then, InGame(v.Shown.Star).At) : Vec3.Zero, out r0, out r1, out r2, out e))
                     return false;
             }
             else if (!Reprojection.Rows(viewThen, herThen, viewNow, herNow, out r0, out r1, out r2, out e)) return false;
