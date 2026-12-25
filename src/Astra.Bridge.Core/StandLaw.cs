@@ -49,6 +49,41 @@ namespace Astra.Bridge
         internal static bool StrollKeepsClear(float nearest, float startApart, float keep) =>
             nearest >= Math.Min(startApart, keep + StrollClear) - 0.05f;
 
+        /// <summary>Filmed from behind you, a stroll ends where you see her: within this many degrees of the camera's
+        /// line to you (in a 16:9 picture whole), no nearer the camera than this, units...</summary>
+        internal const float LensIn = 35f, LensNear = 2f;
+
+        /// <summary>...nor, farther off than you, behind your own back: this far to either side of the camera's line to
+        /// you, at your distance from it, you cover her, units...</summary>
+        internal const float LensHides = 0.7f;
+
+        /// <summary>...and its way keeps this far off the camera. A camera nearer you than this is your own eyes, or
+        /// pressed to your back by a wall: the rule is off.</summary>
+        internal const float LensClear = 1.1f;
+
+        /// <summary>Whether you are filmed from off yourself: the camera this far off you across the ground.</summary>
+        internal static bool Filmed(float lensToYou) => lensToYou >= LensClear;
+
+        /// <summary>Whether a stroll may end at (<paramref name="x"/>, <paramref name="z"/>): the camera, at
+        /// (<paramref name="lx"/>, <paramref name="lz"/>) and looking at you at (<paramref name="px"/>,
+        /// <paramref name="pz"/>), has her in its picture there. Always, when it is your own eyes (<see cref="Filmed"/>):
+        /// there you turn your head. Without it she strolled off behind the camera and stood there, out of sight
+        /// (The Witcher 3: every sixth moment of standing), or right behind the player's back.</summary>
+        internal static bool StrollInPicture(float lx, float lz, float px, float pz, float x, float z)
+        {
+            float ax = px - lx, az = pz - lz, l = (float)Math.Sqrt(ax * ax + az * az);
+            if (!Filmed(l)) return true;
+            float dx = x - lx, dz = z - lz, d = (float)Math.Sqrt(dx * dx + dz * dz);
+            float along = (dx * ax + dz * az) / l;
+            if (along > l && Math.Abs(dx * az - dz * ax) / along < LensHides) return false;
+            return d >= LensNear && along / d >= (float)Math.Cos(LensIn * Math.PI / 180);
+        }
+
+        /// <summary>A stroll's way, its <paramref name="nearest"/> to the camera, keeps off it: no nearer than
+        /// <see cref="LensClear"/>, or than she stands now (<paramref name="startApart"/>).</summary>
+        internal static bool StrollClearsLens(float nearest, float startApart) =>
+            nearest >= Math.Min(startApart, LensClear) - 0.05f;
+
         /// <summary>Whether she turns to you this frame, standing: you are <paramref name="off"/> degrees off her
         /// facing, <paramref name="near"/> her or not; <paramref name="lookingAround"/> (after a stroll) she does not
         /// start.</summary>

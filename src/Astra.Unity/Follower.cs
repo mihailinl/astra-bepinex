@@ -625,14 +625,21 @@ namespace Astra.Unity
             if (look == Vector3.zero) look = Vector3.forward;
             float near = Mathf.Max(s.KeepDistance * 1.2f, 1f);
             if (s.RoamRadius <= near) return false;
+            // Filmed from behind you, a spot is one you see her at (StandLaw.StrollInPicture): most are not, so more are
+            // drawn, and as many as ever looked at in the scene.
+            var lens = f.Camera.transform.position;
+            bool filmed = StandLaw.Filmed(new Vector3(lens.x - player.x, 0, lens.z - player.z).magnitude);
             int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0, noWay = 0, moving = 0, throughYou = 0, asks = 0;
-            for (int i = 0; i < 12; i++)
+            int unseen = 0, looked = 0;
+            for (int i = 0; i < (filmed ? 60 : 12) && looked < 12; i++)
             {
                 float angle = rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * look;
                 var at = player + dir * Range(near, s.RoamRadius);
                 float across = new Vector3(at.x - her.x, 0, at.z - her.z).magnitude;
                 if (across < 1.5f) { tooNear++; continue; }
+                if (!StandLaw.StrollInPicture(lens.x, lens.z, player.x, player.z, at.x, at.z)) { unseen++; continue; }
+                looked++;
                 // The ground is looked for over the height a 30° slope climbs on the way there.
                 float rise = Mathf.Max(1.2f, across * 0.6f);
                 var above = new Vector3(at.x, her.y + rise + 0.5f, at.z);
@@ -684,6 +691,12 @@ namespace Astra.Unity
                     throughYou++;
                     continue;
                 }
+                // Nor past the camera, her head filling the picture.
+                if (filmed && !StrollClearsLens(strollLegs, lens))
+                {
+                    unseen++;
+                    continue;
+                }
                 roamTo = ground.point;
                 roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest) * ownPace;
                 roamLeft = 10f / Mathf.Min(1, ownPace);
@@ -693,7 +706,7 @@ namespace Astra.Unity
             if (Verbose && (failNoteIn -= 1) <= 0)
             {
                 failNoteIn = 3;
-                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way, {noWay} no way, {moving} a moving body on the way, {throughYou} through your personal space{(asks > StrollAsks ? $", {StrollAsks} ways asked" : "")})");
+                Note?.Invoke($"roam: no spot in {looked + tooNear + unseen} tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way, {noWay} no way, {moving} a moving body on the way, {throughYou} through your personal space, {unseen} out of the picture{(asks > StrollAsks ? $", {StrollAsks} ways asked" : "")})");
             }
             return false;
         }
@@ -907,6 +920,17 @@ namespace Astra.Unity
         {
             for (int i = 1; i < legs.Count; i++)
                 if (!StandLaw.StrollKeepsClear(StandLaw.Nearest(legs[i - 1].x, legs[i - 1].z, legs[i].x, legs[i].z, you.x, you.z), startApart, keep))
+                    return false;
+            return true;
+        }
+
+        /// <summary>Whether a stroll's way (its legs, from her) keeps off the camera (<see cref="StandLaw.StrollClearsLens"/>).</summary>
+        static bool StrollClearsLens(System.Collections.Generic.List<Vector3> legs, Vector3 lens)
+        {
+            if (legs.Count == 0) return true;
+            float apart = new Vector3(legs[0].x - lens.x, 0, legs[0].z - lens.z).magnitude;
+            for (int i = 1; i < legs.Count; i++)
+                if (!StandLaw.StrollClearsLens(StandLaw.Nearest(legs[i - 1].x, legs[i - 1].z, legs[i].x, legs[i].z, lens.x, lens.z), apart))
                     return false;
             return true;
         }

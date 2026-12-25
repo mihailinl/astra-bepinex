@@ -155,4 +155,58 @@ public class StandLawTests
         Assert.False(StandLaw.StrollKeepsClear(StandLaw.Nearest(1.7f, 0, -1f, 3f, 0, 0), 1.7f, keep));
         Assert.False(StandLaw.StrollKeepsClear(float.NaN, 2.5f, keep));
     }
+
+    [Fact]
+    public void Filmed_from_behind_a_stroll_ends_in_the_picture()
+    {
+        // The camera 2.6 behind you, looking along +x; you at the origin.
+        const float lx = -2.6f;
+        Assert.True(StandLaw.StrollInPicture(lx, 0, 0, 0, 2f, 1.5f));    // ahead of you, a little aside
+        Assert.True(StandLaw.StrollInPicture(lx, 0, 0, 0, 0, 1.7f));     // at your side
+        Assert.False(StandLaw.StrollInPicture(lx, 0, 0, 0, 0, 3f));      // so far aside she is off the picture's edge
+        Assert.False(StandLaw.StrollInPicture(lx, 0, 0, 0, -4.5f, 0.5f)); // behind the camera
+        Assert.False(StandLaw.StrollInPicture(lx, 0, 0, 0, -1f, 0.3f));  // right before it: her head fills the picture
+        Assert.False(StandLaw.StrollInPicture(lx, 0, 0, 0, 2.6f, 0.3f)); // past you, and you cover her
+        Assert.False(StandLaw.StrollInPicture(lx, 0, 0, 0, 2.6f, -1.2f));
+        Assert.True(StandLaw.StrollInPicture(lx, 0, 0, 0, 2.6f, -1.6f)); // past you, beside you in the picture
+        Assert.False(StandLaw.StrollInPicture(lx, 0, 0, 0, float.NaN, 0));
+        // Your own eyes, or a camera pressed to your back: anywhere, you turn your head.
+        foreach (float own in new[] { 0f, 0.3f, -1f })
+            Assert.True(StandLaw.StrollInPicture(own, 0, 0, 0, -4.5f, 0.5f));
+    }
+
+    [Fact]
+    public void A_strolls_way_does_not_pass_the_camera()
+    {
+        // From behind the camera (at the origin) to the player's side: straight past it, or round it.
+        Assert.False(StandLaw.StrollClearsLens(StandLaw.Nearest(-2f, 0.2f, 4f, 0.5f, 0, 0), 2f));
+        Assert.True(StandLaw.StrollClearsLens(Math.Min(StandLaw.Nearest(-2f, 0, 0, 2f, 0, 0), StandLaw.Nearest(0, 2f, 4f, 1f, 0, 0)), 2f));
+        // Standing at it already: off, yes; nearer, no.
+        Assert.True(StandLaw.StrollClearsLens(StandLaw.Nearest(0.6f, 0, 4f, 0, 0, 0), 0.6f));
+        Assert.False(StandLaw.StrollClearsLens(StandLaw.Nearest(0.6f, 0, -3f, 0.1f, 0, 0), 0.6f));
+    }
+
+    [Fact]
+    public void Filmed_from_behind_there_is_nearly_always_a_spot_to_stroll_to()
+    {
+        // As the follower draws them: 60 spots 1.9 to 5 off you, 60 % of them within 75 degrees of where you look; whichever
+        // way you look against the camera, a spot of them is in the picture.
+        var rng = new Random(7919);
+        foreach (float faces in new[] { 0f, 90f, 180f })
+        {
+            int none = 0;
+            for (int n = 0; n < 500; n++)
+            {
+                bool found = false;
+                for (int i = 0; i < 60 && !found; i++)
+                {
+                    double off = rng.NextDouble() < 0.6 ? rng.NextDouble() * 150 - 75 : rng.NextDouble() * 360 - 180;
+                    double a = (faces + off) * Math.PI / 180, r = 1.9 + rng.NextDouble() * 3.1;
+                    found = StandLaw.StrollInPicture(-2.6f, 0, 0, 0, (float)(Math.Cos(a) * r), (float)(Math.Sin(a) * r));
+                }
+                if (!found) none++;
+            }
+            Assert.True(none <= 5, $"facing {faces}: no spot in {none} of 500 picks");
+        }
+    }
 }
