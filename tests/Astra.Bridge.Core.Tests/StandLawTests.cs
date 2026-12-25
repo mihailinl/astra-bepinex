@@ -245,7 +245,10 @@ public class StandLawTests
         Assert.InRange(giant * StandLaw.StrollSlowest, 1.05f, 1.2f);
         Assert.InRange(giant * StandLaw.StrollFastest, 1.8f, 2.0f);
         Assert.InRange(StandLaw.WalkUp(0.5f, giant), 1.1f, 1.3f);
-        Assert.InRange(StandLaw.WalkUp(30f, giant), 3.7f, 3.9f);
+        Assert.InRange(StandLaw.WalkUp(6 * giant, giant), 3.7f, 3.9f);
+        // farther than that she jogs up, and walks the last six of her metres
+        Assert.InRange(StandLaw.WalkUp(12, 1), 3.5f, 3.9f);
+        Assert.InRange(StandLaw.WalkUp(6, 1), 1.6f, 1.8f);
         foreach (float size in new[] { 0.5f, 1f, 1.1f, 1.64f, giant })
             for (float left = 0; left < 12; left += 0.25f)
                 Assert.Equal(StandLaw.WalkUp(left, 1), StandLaw.WalkUp(left * size, size) / size, 4);
