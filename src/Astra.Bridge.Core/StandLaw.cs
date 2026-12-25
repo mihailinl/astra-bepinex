@@ -61,6 +61,10 @@ namespace Astra.Bridge
         /// pressed to your back by a wall: the rule is off.</summary>
         internal const float LensClear = 1.1f;
 
+        /// <summary>Her chest over her feet, sitting and standing, at her authored size: what the camera has to see of her
+        /// where she rests or strolls to.</summary>
+        internal const float ChestSitting = 0.6f, ChestStanding = 1.2f;
+
         /// <summary>Whether you are filmed from off yourself: the camera this far off you across the ground.</summary>
         internal static bool Filmed(float lensToYou) => lensToYou >= LensClear;
 
