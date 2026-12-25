@@ -24,9 +24,13 @@ namespace Astra.Bridge
         internal const float LookBeforeStroll = 1.2f;
 
         /// <summary>A stroll's pace, of her own metres a second (times her size in the game): an unhurried walk about
-        /// a person who stands, the same in every game. At 0.9 to 1.3 she looked busier in the games where she is a
-        /// person's size than where she is a giant beside a giant.</summary>
-        internal const float StrollSlowest = 0.5f, StrollFastest = 0.85f;
+        /// a person who stands, the same in every game, drawn anew for each stroll. Up to 1.3 the fastest of them
+        /// looked hurried beside the rest.</summary>
+        internal const float StrollSlowest = 0.9f, StrollFastest = 1.1f;
+
+        /// <summary>She stands this long between strolls, seconds: at 3 to 8 she was walking about half of the time,
+        /// never at rest beside a person who stood.</summary>
+        internal const float PauseShortest = 10, PauseLongest = 20;
 
         /// <summary>The player stopped: she walks up to where she stands beside them at this pace, faster by
         /// <see cref="WalkUpPerUnit"/> a unit past <see cref="WalkUpFrom"/>, at most <see cref="WalkUpFastest"/>.

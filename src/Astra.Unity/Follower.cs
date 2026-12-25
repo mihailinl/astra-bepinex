@@ -542,7 +542,7 @@ namespace Astra.Unity
                 float away = paths.Away(f, at, target, flat, Verbose ? Note : null);
                 if (away <= stopAt)
                 {
-                    BeginIdle(lookAround: false);
+                    BeginIdle(lookAround: false, calm: true);
                     return Vector3.zero;
                 }
                 float left = away - stopAt;
@@ -599,7 +599,9 @@ namespace Astra.Unity
             else idleLeft = Range(1f, 2.5f);
         }
 
-        void BeginIdle(bool lookAround)
+        /// <summary><paramref name="calm"/>: she has come to stand beside you, or ended a stroll (at a wall too): the long
+        /// pause. After a puff, a rest or a change of who moves her, a short one.</summary>
+        void BeginIdle(bool lookAround, bool calm = false)
         {
             mode = Mode.Idle;
             wall = null;
@@ -609,7 +611,7 @@ namespace Astra.Unity
             detour.Reset();
             noAsideSaid = false;
             turning = false;
-            idleLeft = Range(3f, 8f);
+            idleLeft = calm ? Range(StandLaw.PauseShortest, StandLaw.PauseLongest) : Range(3f, 8f);
             lookAroundLeft = lookAround ? Range(0.8f, 2.5f) : 0;
         }
 
@@ -993,7 +995,7 @@ namespace Astra.Unity
             if (d < 0.3f || roamLeft <= 0)
             {
                 if (Verbose) Note?.Invoke(d < 0.3f ? "roam: there" : $"roam: given up {d:0.0} short (stuck or slow)");
-                BeginIdle(lookAround: true);
+                BeginIdle(lookAround: true, calm: true);
                 return Vector3.zero;
             }
             return to / d * Mathf.Min(roamSpeed, gait.ArriveSpeed(d) + 0.2f);
