@@ -57,8 +57,6 @@ namespace Astra.Unity
         /// 0.6 + 25 % of your pace + 0.06 per unit past 3 (2 at most), never past her run (GaitLaw.Top): a
         /// brisk walk after a walker, a jog after a runner, never a sprint to your heels.</summary>
         const float CatchUp = 0.5f, CatchUpBase = 0.6f, CatchUpPerPace = 0.25f, CatchUpPerUnit = 0.06f, CatchUpTop = 2f;
-        /// <summary>You stopped: she walks up at 1.2, a little faster the further she is, a jog at most.</summary>
-        const float WalkUp = 1.2f, WalkUpPerUnit = 0.35f, WalkUpTop = 3.8f;
         /// <summary>A teleport in a PUFF OF SMOKE (the dress smoke, a burst where
         /// she vanishes and another where she appears): she vanishes in a puff where she stands
         /// (<c>teleport_out</c>), and this long after she is put near you in another
@@ -119,7 +117,8 @@ namespace Astra.Unity
         // Roam: where to, how fast, for how long at most.
         Vector3 roamTo;
         float roamSpeed, roamLeft;
-        /// <summary>Her paces at the size the player set (<see cref="GaitLaw.PaceAt"/>).</summary>
+        /// <summary>Her own metre for her paces, units: her size in the game, and the size the player set
+        /// (<see cref="GaitLaw.PaceAt"/>).</summary>
         float ownPace = 1;
         // Halting to stand at the edge of your personal space (GaitLaw.HaltBefore), until she stands or no longer
         // nears you.
@@ -157,7 +156,8 @@ namespace Astra.Unity
             // Without the integration's own path hint, the way you went (TrailHint) — not for a stroll: that ends at
             // what is in its way, as ever.
             var given = f.Paths;
-            ownPace = GaitLaw.PaceAt(f.PlayersSize);
+            ownPace = f.OwnPace;
+            headway.Metre = ownPace;
             try
             {
                 Go(f);
@@ -431,7 +431,7 @@ namespace Astra.Unity
                 if (Verbose) Note?.Invoke($"roam: held up (her steps got her {rGot:0.00} of {rStepped:0.00} in {rFor:0.0} s, against {StoppedBy}); the stroll ends");
             }
             // Getting under half her steps' way for a second or more: say so, before any puff.
-            if (Verbose && mode == Mode.Follow && heldFor >= 1f && Headway.Stepping(stepped, heldFor) && got < 0.5f * stepped && (heldNoteIn -= dt) <= 0)
+            if (Verbose && mode == Mode.Follow && heldFor >= 1f && headway.Stepping(stepped, heldFor) && got < 0.5f * stepped && (heldNoteIn -= dt) <= 0)
             {
                 heldNoteIn = 0.5f;
                 Note?.Invoke($"held up: her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, you {flat:0.0} away, against {StoppedBy}");
@@ -542,11 +542,11 @@ namespace Astra.Unity
                 float away = paths.Away(f, at, target, flat, Verbose ? Note : null);
                 if (away <= stopAt)
                 {
-                    BeginIdle(lookAround: false);
+                    BeginIdle(lookAround: false, calm: true);
                     return Vector3.zero;
                 }
                 float left = away - stopAt;
-                float sp = Mathf.Min(ownPace * Mathf.Min(WalkUpTop, WalkUp + Mathf.Max(0, left - 1f) * WalkUpPerUnit), GaitLaw.Top);
+                float sp = Mathf.Min(StandLaw.WalkUp(left, ownPace), GaitLaw.Top);
                 return towardPlayer * Mathf.Min(sp, gait.ArriveSpeed(left) + 0.3f);
             }
             // You walk: she keeps her place beside you, on the side she is on (switching only once
@@ -599,7 +599,9 @@ namespace Astra.Unity
             else idleLeft = Range(1f, 2.5f);
         }
 
-        void BeginIdle(bool lookAround)
+        /// <summary><paramref name="calm"/>: she has come to stand beside you, or ended a stroll (at a wall too): the long
+        /// pause. After a puff, a rest or a change of who moves her, a short one.</summary>
+        void BeginIdle(bool lookAround, bool calm = false)
         {
             mode = Mode.Idle;
             wall = null;
@@ -609,7 +611,7 @@ namespace Astra.Unity
             detour.Reset();
             noAsideSaid = false;
             turning = false;
-            idleLeft = Range(3f, 8f);
+            idleLeft = calm ? Range(StandLaw.PauseShortest, StandLaw.PauseLongest) : Range(3f, 8f);
             lookAroundLeft = lookAround ? Range(0.8f, 2.5f) : 0;
         }
 
@@ -699,7 +701,7 @@ namespace Astra.Unity
                 }
                 roamTo = ground.point;
                 roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest) * ownPace;
-                roamLeft = 10f / Mathf.Min(1, ownPace);
+                roamLeft = Mathf.Max(10f, 1.5f * across / roamSpeed + 4f);
                 if (Verbose) Note?.Invoke($"roam: off to a spot {across:0.0} away ({Vector3.Distance(roamTo, player):0.0} from you)");
                 return true;
             }
@@ -993,7 +995,7 @@ namespace Astra.Unity
             if (d < 0.3f || roamLeft <= 0)
             {
                 if (Verbose) Note?.Invoke(d < 0.3f ? "roam: there" : $"roam: given up {d:0.0} short (stuck or slow)");
-                BeginIdle(lookAround: true);
+                BeginIdle(lookAround: true, calm: true);
                 return Vector3.zero;
             }
             return to / d * Mathf.Min(roamSpeed, gait.ArriveSpeed(d) + 0.2f);

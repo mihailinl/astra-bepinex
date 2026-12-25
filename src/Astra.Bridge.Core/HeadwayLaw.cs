@@ -43,6 +43,17 @@ namespace Astra.Bridge
         /// <summary>She leans into what stops her at this speed (units/s) and builds no more.</summary>
         internal const float LeanSpeed = 0.5f;
 
+        /// <summary>Her own metre in units (<c>Astra.Sdk.FrameContext.OwnPace</c>), 1 at most: smaller than herself she walks
+        /// slower, and <see cref="Meaning"/> and <see cref="LeastPace"/> go down with her. At half her size a slow
+        /// stroll is 0.25 units/s: under a flat <see cref="Meaning"/> it was never held up, and she stepped on the
+        /// spot at a wall until the stroll's time was out.</summary>
+        internal float Metre
+        {
+            get => metre;
+            set => metre = value > 0 ? Math.Min(1, value) : 1;
+        }
+        float metre = 1;
+
         // Frames are kept in buckets of at least Bucket seconds, the newest Kept of them: a window is the
         // same at 30 frames a second and at 300, and nothing is allocated after this.
         internal const float Bucket = 0.05f;
@@ -90,7 +101,7 @@ namespace Astra.Bridge
         internal void Add(float dt, float want, float stepX, float stepZ, float movedX, float movedZ)
         {
             if (dt <= 0 || carried) return;
-            if (want < Meaning)
+            if (want < Meaning * metre)
             {
                 Reset();
                 return;
@@ -135,7 +146,7 @@ namespace Astra.Bridge
         /// (<paramref name="stepped"/>) for their headway to say anything: not turning on the spot, not
         /// falling with her stride stopped. Whatever reports a share of it asks this first (the follower's
         /// Verbose note printed "0.0 of 0.0" in a fall in R.E.P.O.).</summary>
-        internal static bool Stepping(float stepped, float during) => stepped > LeastPace * during;
+        internal bool Stepping(float stepped, float during) => stepped > LeastPace * metre * during;
 
         /// <summary>Up against something, her stride is what it lets through plus a lean
         /// (<see cref="LeanSpeed"/>): no speed builds up into a wall, and the ramp that sets her off

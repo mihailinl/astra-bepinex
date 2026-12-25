@@ -112,16 +112,18 @@ public class RestLawTests
         for (int h = 0; h < Hours; h++)
         {
             var r = new RestLaw();
-            // a stroll is due about every 12 s
-            for (int i = 0; i < 300; i++)
+            // a stroll is due once she has stood her pause, after a stroll of about 5 s
+            for (float t = 0; t < 3600;)
             {
-                for (int j = 0; j < 12; j++) r.Step(1f, true, 90);
+                float next = 5 + StandLaw.PauseShortest + (StandLaw.PauseLongest - StandLaw.PauseShortest) * (float)rng.NextDouble();
+                for (float j = 0; j < next; j++) r.Step(1f, true, 90);
+                t += next;
                 var p = r.Pick(rng.NextDouble());
                 if (p == Pastime.Rest) { rests++; r.Began(); }
                 if (p == Pastime.Own) { own++; r.BeganOwn(); }
             }
         }
-        Assert.InRange(rests / (double)Hours, 5, 13);
+        Assert.InRange(rests / (double)Hours, 10, 14); // one in 4 to 6 minutes, however long she stands between strolls
         Assert.InRange(own / (double)Hours, 3, 8);
     }
 

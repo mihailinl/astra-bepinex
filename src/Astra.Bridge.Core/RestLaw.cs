@@ -29,8 +29,10 @@ namespace Astra.Bridge
         /// side, up or down) and themselves within <see cref="Stepped"/> of where they stood, metres of a person's size:
         /// a slow step back from her at their lens is no walk by its pace.</summary>
         internal const float After = 45f, Turned = 5f, Stepped = 0.15f;
-        /// <summary>Each time a stroll is due: she sits down instead, or does something of her own.</summary>
-        internal const double RestChance = 0.12, OwnChance = 0.35;
+        /// <summary>Each time a stroll is due: she sits down instead, or does something of her own. They go with how long
+        /// she stands between strolls (<see cref="StandLaw.PauseShortest"/>): a throw every 21 s at 0.12 and 0.35 was a
+        /// quarter fewer rests than one every 11 s, and the first of them a minute later.</summary>
+        internal const double RestChance = 0.21, OwnChance = 0.55;
         /// <summary>By a wall she can lean on standing, she does rather than sit, this often.</summary>
         internal const double LeanChance = 0.4;
         /// <summary>From one rest's beginning to the next, seconds, at least; a rest's length. What she seldom does is
