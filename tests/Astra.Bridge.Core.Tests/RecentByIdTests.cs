@@ -121,6 +121,20 @@ public class RecentByIdTests
         Assert.False(sent.FindHeld(0, out _));
     }
 
+    /// <summary>The engine stands still for five seconds while the game goes on sending cameras: the one its
+    /// last picture was drawn for is no recent one, and is found within a longer age, and no longer.</summary>
+    [Fact]
+    public void The_last_pictures_camera_is_found_within_a_longer_age_while_newer_ones_come()
+    {
+        const int fps = 200;
+        var sent = new RecentById<long>(4096, MaxAge);
+        for (long id = 1; id <= 5 * fps; id++) sent.Put(id, id / (double)fps, id);
+        Assert.False(sent.Find(1, 5, out _));
+        Assert.True(sent.FindWithin(1, 5, 10, out long got) && got == 1);
+        Assert.False(sent.FindWithin(1, 10.1, 10, out _));
+        Assert.False(sent.FindWithin(0, 5, 10, out _));
+    }
+
     [Fact]
     public void A_capacity_below_one_or_an_age_not_above_zero_is_refused()
     {

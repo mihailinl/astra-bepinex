@@ -344,6 +344,8 @@ namespace Astra.Unity
             }
         }
 
+        readonly StillLaw still = new StillLaw();
+
         /// <summary>One frame: locate the player, let the integration set facts, let the brain place her.</summary>
         void RunFrame(Camera cam)
         {
@@ -440,7 +442,10 @@ namespace Astra.Unity
                     frame.Follow.FollowStart, frame.Follow.TeleportDistance, frame.DeltaTime);
             GaitLaw.Top = GaitLaw.TopFor(ownRun / GaitLaw.RunTop, frame.Follow.MaxSpeed);
             var brain = integration?.Brain;
-            if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) (flat ? (IBrain)flatFollow : follow).Step(frame);
+            // Astra stands still: so does she, on what carries her, whoever walks her.
+            if (still.Step(!flat && wasShown && her.Placed && compositor != null && compositor.HasPicture, compositor?.Pictures ?? 0, Time.unscaledDeltaTime))
+                her.Position += frame.Carried;
+            else if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) (flat ? (IBrain)flatFollow : follow).Step(frame);
             if (!Finite(her.Position) || !Finite(her.Facing) || (her.Up.HasValue && !Finite(her.Up.Value)))
             {
                 // Only reachable from the foundation's own follower now (an integration's NaN is

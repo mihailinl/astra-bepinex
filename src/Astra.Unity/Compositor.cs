@@ -146,6 +146,9 @@ namespace Astra.Unity
         }
         AgeTally age;
 
+        /// <summary>There is a picture of her for the main view, new or not.</summary>
+        public bool HasPicture => views.TryGetValue(0, out var v) && v.Have;
+
         /// <summary>The tally since the last call, and start a new one.</summary>
         public AgeTally TakeAge()
         {
@@ -476,6 +479,9 @@ namespace Astra.Unity
                 v = Pull(0);
                 if (v.Have && shots.Find(v.Shown.HostFrame, out then)) return true;
             }
+            // No picture is recent: Astra stood still for a moment. Her last one stays until the next. Asked only
+            // now: a view whose own pictures stopped is shown by the main view's, as long as those go on.
+            if (v.Have && shots.FindLast(v.Shown.HostFrame, out then)) return true;
             Say(!v.Have ? $"no picture of view {view} yet (newest seen: publish number {v.Seen})"
                 : $"the picture of view {view} was drawn for camera {v.Shown.HostFrame}, which is not among the cameras sent");
             then = default;
