@@ -47,6 +47,16 @@ namespace Astra.Unity
             if (p.Grounded) trail.Note(feet.x, feet.y, feet.z);
         }
 
+        /// <summary>The place on the player's way <paramref name="distance"/> behind them, and which way they went
+        /// there (<see cref="Trail.Back"/>); false when the trail is not that long.</summary>
+        internal bool Behind(float distance, out Vector3 at, out Vector3 way)
+        {
+            bool there = trail.Back(feet.x, feet.z, distance, out float x, out float z, out float dx, out float dz);
+            at = new Vector3(x, feet.y, z);
+            way = new Vector3(dx, 0, dz);
+            return there;
+        }
+
         public bool TryPath(Vector3 from, Vector3 to, List<Vector3> corners)
         {
             corners.Add(from);

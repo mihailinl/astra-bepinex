@@ -15,6 +15,9 @@ namespace Astra.Bridge
         /// beside them before she has set off.</summary>
         internal const float OfFar = 0.7f;
 
+        /// <summary>She walks beside the player no nearer than her personal space times this.</summary>
+        internal const float BesideKeep = 1.15f;
+
         /// <summary>What her distances are multiplied by at the size <paramref name="size"/> the player set, where she
         /// comes along past <paramref name="start"/> and is put beside them past <paramref name="far"/>. Never
         /// under 1: a game that has the two closer than that keeps them.</summary>

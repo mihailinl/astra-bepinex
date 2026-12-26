@@ -23,7 +23,7 @@ namespace Astra.Unity
     /// <item>round a wall she goes the way you went (<see cref="TrailHint"/>), or the integration's way;</item>
     /// <item>while you are away from the keyboard she sits down now and then, by a wall or on open floor, or
     /// does something of her own (<see cref="RestLaw"/>);</item>
-    /// <item>she slides along walls, steps up and down, falls off ledges, and appears near you (in
+    /// <item>she slides along walls, steps up and down, falls off ledges (not where you walk along one: <see cref="LedgeLaw"/>), and appears near you (in
     /// front of you at a side first) when you are far or she is stuck.</item>
     /// </list>
     /// Why (PEAK): she used to keep a spot a step behind and beside you that
@@ -126,6 +126,13 @@ namespace Astra.Unity
         // Follow: the place beside you she keeps (angle off your heading, distance, which side),
         // re-picked every few seconds so she drifts ahead and back like someone walking with you.
         float tripAngle, tripDistance, tripLeft, side = 1;
+        // ...and where the ground ends beside you: nearer, or behind you (LedgeLaw). Which way she then walks, and
+        // what the ground is asked about (one delegate for good, not one a look).
+        readonly LedgeLaw ledge = new LedgeLaw();
+        System.Func<bool, bool, bool> goesOn;
+        FrameContext asking;
+        Vector3 askFrom, askWay, placeAt, placeWay;
+        float askFar, askNear;
         // Your pace eased (PaceTau) and your position as she walks with you (SeeTau).
         Vector3 paceVel, seen;
         // Her gait: her travel heading, her speed and how fast it changes.
@@ -409,6 +416,8 @@ namespace Astra.Unity
                 moved = Vector3.zero;
                 gait.Stop();
             }
+            bool byEdge = !braking && ByEdge(target, her.Position);
+            if (byEdge) moved = AtEdge(f, moved);
             // How far her step got her: after the colliders, before what she gives up on purpose below.
             headway.Add(dt, wantFlat, horizontal.x * dt, horizontal.z * dt, moved.x, moved.z);
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away) — a halt at
@@ -417,6 +426,8 @@ namespace Astra.Unity
             if (personal < s.KeepDistance - GaitLaw.SpaceGive && nearer > 0 && !visiting)
             {
                 moved -= towardYou * nearer;
+                // (What is left of the step goes another way: that one may be the one off the edge.)
+                if (byEdge && !WalkableTo(f, feet, her.Position, her.Position + moved)) moved = Vector3.zero;
                 gait.Speed = new Vector3(moved.x, 0, moved.z).magnitude / dt;
                 gait.Change = Mathf.Min(gait.Change, 0);
             }
@@ -485,6 +496,7 @@ namespace Astra.Unity
             // afresh this frame.
             paths.Reset();
             headway.Reset();
+            ledge.Reset();
             PickTrip(s);
         }
 
@@ -518,7 +530,7 @@ namespace Astra.Unity
         /// heading, between her personal space and 70% of the way to FollowStart.</summary>
         void PickTrip(FollowSettings s)
         {
-            float near = Mathf.Max(s.KeepDistance * 1.15f, 1f);
+            float near = Mathf.Max(s.KeepDistance * RoomLaw.BesideKeep, 1f);
             float far = Mathf.Max(near + 0.3f, Mathf.Lerp(s.KeepDistance, s.FollowStart, 0.7f));
             tripAngle = Range(50f, 105f);
             tripDistance = Range(near, far);
@@ -528,6 +540,7 @@ namespace Astra.Unity
         Vector3 FollowVelocity(FrameContext f, FollowSettings s, Vector3 target, float pace, Vector3 flatToPlayer, float flat, Vector3 at, float dt, out Vector3 aim)
         {
             aim = target;
+            placeAt = target; // standing, you are who she comes up to
             tripLeft -= dt;
             if (tripLeft <= 0) PickTrip(s);
             var towardPlayer = flatToPlayer / Mathf.Max(flat, 1e-3f);
@@ -559,19 +572,94 @@ namespace Astra.Unity
             if (Vector3.Dot(-flatToPlayer, right) * side < -0.5f) side = -side;
             var beside = Quaternion.AngleAxis(side * tripAngle, Vector3.up) * dir;
             bool walled = f.Wider > 1 && f.Raycast(seen + Vector3.up * 1.2f, beside, tripDistance, out _);
-            var spot = seen + beside * RoomLaw.Beside(tripDistance, f.Wider, walled);
+            float trip = RoomLaw.Beside(tripDistance, f.Wider, walled);
+            if (LookBeside(f, s, target, dir, right, flatToPlayer, trip, dt))
+                beside = Quaternion.AngleAxis(side * tripAngle, Vector3.up) * dir; // the other side, from now
+            // (Slower than this beside you she would drop behind; that is what she is to do when her place is there.)
+            float slowest = -0.4f;
+            Vector3 spot;
+            if (ledge.At == LedgeLaw.Place.Behind)
+            {
+                slowest = -1f;
+                if (f.Trail is TrailHint tracks && tracks.Behind(trip, out spot, out var went))
+                {
+                    dir = went;
+                    right = new Vector3(dir.z, 0, -dir.x);
+                }
+                else spot = seen - dir * trip;
+            }
+            else spot = seen + beside * (ledge.At == LedgeLaw.Place.Near ? askNear : trip);
+            placeAt = spot;
+            placeWay = dir;
             aim = spot;
             var toSpot = spot - (target - flatToPlayer);
             toSpot.y = 0;
             float along = Vector3.Dot(toSpot, dir), across = Vector3.Dot(toSpot, right);
             float most = Mathf.Min(CatchUpTop, CatchUpBase + CatchUpPerPace * eased + CatchUpPerUnit * Mathf.Max(0, along - 3f));
-            float forward = Mathf.Max(0, eased + Mathf.Clamp(along * CatchUp, -0.4f * eased, most));
+            float forward = Mathf.Max(0, eased + Mathf.Clamp(along * CatchUp, slowest * eased, most));
             float sideways = Mathf.Clamp(across * 0.8f, -Mathf.Max(0.8f, 0.5f * eased), Mathf.Max(0.8f, 0.5f * eased));
             var want = dir * forward + right * sideways;
             // Never faster than her run (GaitLaw.Top), nor when you are: she falls behind and catches up at it,
             // and far behind (a horse, a car) she is put near you in her puff. Not a little faster than you: after
             // a sprinting player (R.E.P.O.: 4.6–5 units/s) that was 6.6, lunging, her feet dragged behind her.
             return Vector3.ClampMagnitude(want, GaitLaw.Top);
+        }
+
+        /// <summary>Whether the ground goes on beside you to her place there, looked at a few times a second
+        /// (<see cref="LedgeLaw"/>). True when she changes sides.</summary>
+        bool LookBeside(FrameContext f, FollowSettings s, Vector3 target, Vector3 dir, Vector3 right, Vector3 flatToPlayer, float trip, float dt)
+        {
+            askNear = LedgeLaw.Nearest(trip, s.KeepDistance);
+            if (!ledge.Due(dt, f.Player is PlayerInfo p && p.Grounded)) return false;
+            asking = f;
+            askFrom = target;
+            askWay = dir;
+            askFar = trip;
+            goesOn ??= GoesOn;
+            var was = ledge.At;
+            bool tucked = Vector3.Dot(flatToPlayer, dir) > 0.8f * s.KeepDistance && Mathf.Abs(Vector3.Dot(flatToPlayer, right)) < 0.5f;
+            bool changed = ledge.Look(goesOn, tucked);
+            if (changed) side = -side;
+            if (Verbose && ledge.At != was)
+                Note?.Invoke(ledge.At == LedgeLaw.Place.Behind ? "ledge: no ground beside you; she walks behind you"
+                    : ledge.At == LedgeLaw.Place.Near ? $"ledge: no ground {trip:0.0} beside you; she walks {askNear:0.0} off"
+                    : "ledge: the ground goes on beside you again");
+            return changed;
+        }
+
+        /// <summary>Whether she walks, on ground, from where you stand to her place beside you (on your other side,
+        /// or the nearer one). What her body would be stopped by is as far as it is asked: behind the wall of a
+        /// corridor there may be nothing at all, and she does not get there.</summary>
+        bool GoesOn(bool other, bool nearer)
+        {
+            if (nearer && askNear >= askFar - 0.1f) return false; // the same place
+            var way = Quaternion.AngleAxis((other ? -side : side) * tripAngle, Vector3.up) * askWay;
+            float far = nearer ? askNear : askFar;
+            // (A ray too: the capsule does not see a wall you stand so close to that it begins in it.)
+            if (asking.Raycast(askFrom + Vector3.up * 1.2f, way, far, out var hit)) far = hit.distance;
+            if (asking.CapsuleCast(askFrom + Vector3.up * (StepUp + Radius), askFrom + Vector3.up * (Height - Radius), Radius, way, far, out hit))
+                far = Mathf.Min(far, hit.distance);
+            return WalkableTo(asking, feet, askFrom, askFrom + way * far);
+        }
+
+        /// <summary>She follows you where the ground ends beside you, and you are not below her (you jumped down:
+        /// so does she).</summary>
+        bool ByEdge(Vector3 target, Vector3 at) =>
+            mode == Mode.Follow && !detour.Active && ledge.At != LedgeLaw.Place.Beside && feet.AirTime <= 0 && target.y > at.y - 1f;
+
+        /// <summary>Her step by an edge: never off it. One that would be goes across to her place instead (beside
+        /// you, or on your tracks), along the edge; where that is no ground either she waits (held up there, her puff
+        /// comes as ever).</summary>
+        Vector3 AtEdge(FrameContext f, Vector3 moved)
+        {
+            var at = f.Her.Position;
+            if (moved.sqrMagnitude <= 1e-8f || WalkableTo(f, feet, at, at + moved)) return moved;
+            var line = new Vector3(placeAt.x - at.x, 0, placeAt.z - at.z);
+            line -= placeWay * Vector3.Dot(line, placeWay);
+            float off = line.magnitude;
+            if (off < 0.05f) return Vector3.zero;
+            var step = Slide(f, line / off * Mathf.Min(off, new Vector3(moved.x, 0, moved.z).magnitude));
+            return step.sqrMagnitude > 1e-8f && WalkableTo(f, feet, at, at + step) ? step : Vector3.zero;
         }
 
         void Idle(FrameContext f, float pace, float dt)

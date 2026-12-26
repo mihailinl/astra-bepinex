@@ -73,6 +73,30 @@ namespace Astra.Bridge
             dropped += n;
         }
 
+        /// <summary>The place on their way <paramref name="distance"/> behind the player at (<paramref name="px"/>,
+        /// <paramref name="pz"/>), as they walked it, and which way they went there (<paramref name="dx"/>,
+        /// <paramref name="dz"/>, a unit long). False when the trail is not that long.</summary>
+        internal bool Back(float px, float pz, float distance, out float x, out float z, out float dx, out float dz)
+        {
+            x = px;
+            z = pz;
+            dx = dz = 0;
+            for (int i = xs.Count - 1; i >= 0; i--)
+            {
+                float ox = x - xs[i], oz = z - zs[i];
+                float len = (float)Math.Sqrt(ox * ox + oz * oz);
+                if (len < 1e-3f) continue;
+                dx = ox / len;
+                dz = oz / len;
+                float go = Math.Min(len, distance);
+                x -= dx * go;
+                z -= dz * go;
+                distance -= go;
+                if (distance <= 1e-4f) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// The crumb she goes to from (<paramref name="hx"/>, <paramref name="hz"/>): the newest that
         /// <paramref name="clear"/> says she can walk straight to, looked for newest first a stride of crumbs apart;
