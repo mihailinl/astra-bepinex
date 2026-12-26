@@ -300,4 +300,40 @@ public class StandLawTests
         into.Step(watched: false, outside: false);                          // you looked elsewhere
         Assert.True(into.Step(watched: true, outside: true));
     }
+
+    /// <summary>She stands behind you, you between her and every place in the picture: a step round you, then in.</summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(4f)]
+    public void BehindYouSheComesRoundIntoThePicture(float back)
+    {
+        const float keep = 1.5f, roam = 5f;
+        var rng = new Random(7);
+        float half = back > 0 ? StandLaw.LensIn : StandLaw.Frame(60, 16f / 9);
+        int came = 0, straight = 0;
+        for (int run = 0; run < 300; run++)
+        {
+            float hx = (float)(rng.NextDouble() - 0.5) * 0.6f, hz = -2.4f; // you at (0, 0), looking along +z
+            for (int stroll = 0; stroll < StandLaw.Into.Tries; stroll++)
+            {
+                bool gone = false;
+                foreach (bool round in new[] { false, true })
+                    for (int i = 0, looked = 0; i < 60 && looked < 12 && !gone; i++)
+                    {
+                        double a = (rng.NextDouble() - 0.5) * 2 * (back > 0 || round ? 180 : half) * Math.PI / 180;
+                        double r = keep * 1.2 + rng.NextDouble() * (roam - keep * 1.2);
+                        float x = (float)(Math.Sin(a) * r), z = (float)(Math.Cos(a) * r);
+                        if ((x - hx) * (x - hx) + (z - hz) * (z - hz) < 2.25f) continue;
+                        if (!(round ? StandLaw.ComesRound(0, -back, 0, 1, hx, hz, x, z)
+                            : back > 0 ? StandLaw.StrollInPicture(0, -back, 0, 0, x, z) : StandLaw.InFrame(0, 0, 0, 1, x, z, half))) continue;
+                        looked++;
+                        if (!StandLaw.StrollKeepsClear(StandLaw.Nearest(hx, hz, x, z, 0, 0), (float)Math.Sqrt(hx * hx + hz * hz), keep)) continue;
+                        if (!round && stroll == 0) straight++;
+                        (hx, hz, gone) = (x, z, true);
+                    }
+                if (StandLaw.InFrame(0, -back, 0, 1, hx, hz, half + 0.01f) && hz > 0) { came++; break; }
+            }
+        }
+        Assert.True(came >= 285, $"{came} of 300 came into it ({straight} straight away)");
+    }
 }

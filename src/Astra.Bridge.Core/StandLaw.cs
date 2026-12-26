@@ -172,6 +172,19 @@ namespace Astra.Bridge
             internal void Tried() => tried++;
         }
 
+        /// <summary>No way leads straight into the picture (you stand between): a spot at (<paramref name="x"/>,
+        /// <paramref name="z"/>) is a step round you toward it, this much nearer where the lens looks than she is at
+        /// (<paramref name="hx"/>, <paramref name="hz"/>).</summary>
+        internal static bool ComesRound(float lx, float lz, float vx, float vz, float hx, float hz, float x, float z) =>
+            OffView(lx, lz, vx, vz, x, z) <= OffView(lx, lz, vx, vz, hx, hz) - 20;
+
+        /// <summary>How far to a side of where the lens looks, degrees over the ground.</summary>
+        static double OffView(float lx, float lz, float vx, float vz, float x, float z)
+        {
+            double dx = x - lx, dz = z - lz;
+            return Math.Abs(Math.Atan2(dx * vz - dz * vx, dx * vx + dz * vz)) * 180 / Math.PI;
+        }
+
         /// <summary>Whether (<paramref name="x"/>, <paramref name="z"/>) is within <paramref name="half"/> degrees of
         /// where the lens at (<paramref name="lx"/>, <paramref name="lz"/>) looks, (<paramref name="vx"/>,
         /// <paramref name="vz"/>) over the ground.</summary>

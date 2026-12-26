@@ -635,7 +635,11 @@ namespace Astra.Unity
         /// <summary>A spot to stroll to: around you, out of your personal space, within
         /// RoamRadius, more often where you are looking; ground she can walk to (no steeper than
         /// about 30° from where she stands — a mountain is a slope; nothing solid between).</summary>
-        bool PickRoam(FrameContext f)
+        bool PickRoam(FrameContext f) => PickRoam(f, false) || PickRoam(f, true);
+
+        /// <summary><paramref name="round"/>: she is to come into your picture and no way leads straight there: a step
+        /// round you first, or aside, from between the camera and you.</summary>
+        bool PickRoam(FrameContext f, bool round)
         {
             bool framed = Framed(f, out var sees);
             bool seen = framed && !outside;
@@ -651,7 +655,8 @@ namespace Astra.Unity
             var lens = f.Camera.transform.position;
             bool filmed = StandLaw.Filmed(new Vector3(lens.x - player.x, 0, lens.z - player.z).magnitude);
             // Between the camera and you (she knocked at it): every way into the picture may lead through you. Aside, then.
-            bool between = filmed && new Vector3(lens.x - her.x, 0, lens.z - her.z).magnitude < StandLaw.LensClear;
+            bool between = filmed && away.AwayFor >= StandLaw.FramedAfter && new Vector3(lens.x - her.x, 0, lens.z - her.z).magnitude < StandLaw.LensClear;
+            if (round && !coming && !between) return false;
             int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0, noWay = 0, moving = 0, throughYou = 0, asks = 0;
             int unseen = 0, looked = 0, covered = 0;
             Vector3? hidden = null; // the first spot fit but for what stands between it and the camera
@@ -659,13 +664,16 @@ namespace Astra.Unity
             {
                 // You stand looking through your own eyes: a spot in your picture (StandLaw.InFrame) - any, when there
                 // is none and she stands outside it already (StandLaw.Into).
-                bool inside = framed && (seen || coming || (looked < StandLaw.FramedLooks && asks < StandLaw.FramedAsks && i < 40));
+                bool inside = framed && !round && (seen || coming || (looked < StandLaw.FramedLooks && asks < StandLaw.FramedAsks && i < 40));
                 float angle = inside ? Range(-sees.Half, sees.Half) : rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * look;
                 var at = player + dir * Range(near, s.RoamRadius);
                 float across = new Vector3(at.x - her.x, 0, at.z - her.z).magnitude;
                 if (across < 1.5f) { tooNear++; continue; }
-                if ((!(between && i >= 30) && !StandLaw.StrollInPicture(lens.x, lens.z, player.x, player.z, at.x, at.z)) || (inside && !sees.Has(at))) { unseen++; continue; }
+                bool fits = !round ? StandLaw.StrollInPicture(lens.x, lens.z, player.x, player.z, at.x, at.z) && (!inside || sees.Has(at))
+                    : between ? new Vector3(lens.x - at.x, 0, lens.z - at.z).magnitude >= StandLaw.LensClear
+                    : StandLaw.ComesRound(lens.x, lens.z, sees.View.x, sees.View.z, her.x, her.z, at.x, at.z);
+                if (!fits) { unseen++; continue; }
                 looked++;
                 // The ground is looked for over the height a 30° slope climbs on the way there.
                 float rise = Mathf.Max(1.2f, across * 0.6f);
@@ -724,7 +732,7 @@ namespace Astra.Unity
                     unseen++;
                     continue;
                 }
-                if ((filmed || inside) && !InSight(f, ground.point, StandLaw.ChestStanding))
+                if (!round && (filmed || inside) && !InSight(f, ground.point, StandLaw.ChestStanding))
                 {
                     covered++;
                     hidden ??= ground.point;
