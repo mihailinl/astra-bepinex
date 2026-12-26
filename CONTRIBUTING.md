@@ -41,6 +41,11 @@ for more Unity lines, robustness for IL2CPP builds, and new integrations.
    goes on (`src/Astra.Bridge.Core/Feature.cs`). Only the essential chain (the shader, the camera
    hook, the picture, the composite, the link and the ring) may stop her, and then she goes back to
    the desktop.
+8. **What she does in one game, she does in all of them.** A behaviour that is not about one game
+   (how she strolls, sits down, comes up to the camera) is written once, in the foundation or in the
+   engine, never in an integration. It is done when players have it in every game, not when it is
+   merged: the runners outside this repository (Unreal, REDengine and the others) need it too. A game
+   that cannot have it is named in the pull request, with the reason.
 
 ## The repository
 
@@ -207,6 +212,9 @@ Releases are the maintainers' job; you rarely need this.
    template to that release in one step: `<AstraVersion>` in its `.csproj`, the release's digests in
    its `tools/fetch.sh`, and the range in its `astra-item.toml`. Until then the template builds
    against the release before, which is what its users can download.
+6. Prepare the update of every integration we maintain the same day: each zip bundles its own
+   foundation, so nothing of this release reaches that game's players before the integration's own
+   release ([how](docs/WRITE-AN-INTEGRATION.md#9-release-it-on-github)).
 
 ### The testbed
 
