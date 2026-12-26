@@ -1007,8 +1007,18 @@ namespace Astra.Unity
             var at = eye + view * away;
             if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out var ground)) return false;
             at.y = ground.point.y;
-            // (the ground there may be a step lower than where she is now)
-            if (RestLaw.LensAway(eye.y - at.y, pitch, f.Scale, half, near) <= 0) return false;
+            // The ground there may be a step from where she is now: the lens is as high as it is over THAT ground.
+            float onIt = RestLaw.LensAway(eye.y - at.y, pitch, f.Scale, half, near);
+            if (onIt <= 0) return false;
+            if (Mathf.Abs(onIt - away) > 0.01f)
+            {
+                away = onIt;
+                at = eye + view * away;
+                if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out ground)) return false;
+                at.y = ground.point.y;
+                // (no even ground between the two: not here)
+                if (Mathf.Abs(RestLaw.LensAway(eye.y - at.y, pitch, f.Scale, half, near) - away) > 0.05f * f.Scale) return false;
+            }
             // Out of your body, and no nearer it on the way than where she sets off or ends.
             float apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude, there = new Vector3(at.x - you.x, 0, at.z - you.z).magnitude;
             if (there < 0.25f * f.Scale || StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z) < Mathf.Min(apart, there) - 0.1f) return false;
