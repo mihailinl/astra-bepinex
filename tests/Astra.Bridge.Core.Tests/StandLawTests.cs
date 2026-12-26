@@ -281,4 +281,23 @@ public class StandLawTests
         Assert.True(StandLaw.GoesCovered(inPicture: true, clear: false));   // a wall covers her already
         Assert.True(StandLaw.GoesCovered(inPicture: false, clear: true));   // she is off the picture
     }
+
+    [Fact]
+    public void OutOfThePictureSheComesIntoItAndGivesUpBeforeAWall()
+    {
+        float half = StandLaw.Frame(60, 16f / 9), edge = StandLaw.Outside(half, 60, 16f / 9);
+        Assert.InRange(edge, half + 2, 45.7f);                              // between her strolls' side and the picture's
+        Assert.True(StandLaw.Outside(StandLaw.FramedMost, 60, 1) >= StandLaw.FramedMost + 2);
+        var into = new StandLaw.Into();
+        Assert.False(into.Step(watched: false, outside: false));            // you have only just stopped
+        Assert.False(into.Step(watched: true, outside: false));             // she is where you see her
+        for (int i = 0; i < StandLaw.Into.Tries; i++)
+        {
+            Assert.True(into.Step(watched: true, outside: true), $"try {i}");
+            into.Tried();
+        }
+        for (int i = 0; i < 1000; i++) Assert.False(into.Step(watched: true, outside: true)); // no way: her usual pauses
+        into.Step(watched: false, outside: false);                          // you looked elsewhere
+        Assert.True(into.Step(watched: true, outside: true));
+    }
 }

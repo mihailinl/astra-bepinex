@@ -141,8 +141,35 @@ namespace Astra.Bridge
         /// <paramref name="fov"/> (top to bottom, degrees) and the picture's <paramref name="aspect"/>.</summary>
         internal static float Frame(float fov, float aspect)
         {
-            double half = Math.Atan(Math.Tan(Math.Max(1f, Math.Min(fov, 170f)) * Math.PI / 360) * Math.Max(aspect, 0.1f)) * 180 / Math.PI;
-            return Math.Max(FramedLeast, Math.Min(FramedMost, (float)half * FramedPart));
+            return Math.Max(FramedLeast, Math.Min(FramedMost, Side(fov, aspect) * FramedPart));
+        }
+
+        /// <summary>How far to a side of the middle she is out of the picture: half way from where her strolls end
+        /// (<paramref name="half"/>) to the picture's own side. At one line your breath moved it past her and back.</summary>
+        internal static float Outside(float half, float fov, float aspect) => Math.Max(half + 2, (half + Side(fov, aspect)) / 2);
+
+        /// <summary>From the picture's middle to its side, degrees.</summary>
+        static float Side(float fov, float aspect) =>
+            (float)(Math.Atan(Math.Tan(Math.Max(1f, Math.Min(fov, 170f)) * Math.PI / 360) * Math.Max(aspect, 0.1f)) * 180 / Math.PI);
+
+        /// <summary>You stand, your view still, and she is out of the picture: she does not wait her pause out, she comes
+        /// into it (<see cref="After"/>, seconds). No way into it after <see cref="Tries"/> (you look at a wall): her
+        /// usual strolls and pauses, until you look elsewhere or she is in it.</summary>
+        internal struct Into
+        {
+            internal const float After = 1f;
+            internal const int Tries = 6;
+            int tried;
+
+            /// <summary>One frame: whether she is to come into it now.</summary>
+            internal bool Step(bool watched, bool outside)
+            {
+                if (!watched || !outside) tried = 0;
+                return watched && outside && tried < Tries;
+            }
+
+            /// <summary>She looked for a way into it, whether she found one or not.</summary>
+            internal void Tried() => tried++;
         }
 
         /// <summary>Whether (<paramref name="x"/>, <paramref name="z"/>) is within <paramref name="half"/> degrees of
