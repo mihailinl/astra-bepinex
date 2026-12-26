@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Generic;
 using Astra.Bridge;
 using Astra.Sdk;
 using UnityEngine;
@@ -132,6 +133,7 @@ namespace Astra.Unity
         Gait gait;
         // A teleport under way: vanishing in her puff, then how long until teleport_done.
         float vanishLeft, doneLeft;
+        float floorStood; // the floor that carries her has not moved this long, seconds
         // Her stream takes shape where it flies: her body is put there and stays till she is whole.
         readonly GatherLaw gather = new GatherLaw();
         bool gathering;
@@ -181,6 +183,7 @@ namespace Astra.Unity
             var her = f.Her;
             // On a moving floor her steps say nothing of being held up (Headway.On).
             headway.On(her.Carrier != null ? her.Carrier.GetInstanceID() : 0, f.Carried != Vector3.zero);
+            floorStood = f.Carried.magnitude > RestLaw.FloorStill * dt ? 0 : floorStood + dt;
             var s = f.Follow;
             var player = f.Player.Value;
             var target = player.Feet;
@@ -321,7 +324,7 @@ namespace Astra.Unity
             }
             // On her way to your lens (RestLaw.Camera), the one time she comes into your personal space of her own
             // will: you are not there. You are back: she leaves it.
-            if (mode == Mode.Roam && wall.HasValue && restToken == RestLaw.Camera && away.AwayFor < RestLaw.After) BeginIdle(lookAround: false);
+            if (mode == Mode.Roam && wall.HasValue && restToken == RestLaw.Camera && (away.AwayFor < RestLaw.After || !FloorStands(her))) BeginIdle(lookAround: false);
             bool visiting = mode == Mode.Roam && wall.HasValue && restToken == RestLaw.Camera;
             if (mode != Mode.Follow && (runsOff || flat > (goingAway ? s.FollowStart : leash))) StartFollow(s, "you went off");
             // Standing near you only through a wall (the way round past where she would set off): she comes
@@ -749,7 +752,7 @@ namespace Astra.Unity
                     away.Began();
                     return true;
                 case Pastime.Own:
-                    if (her.Carrier == null && away.Visits(rng.NextDouble()))
+                    if (FloorStands(her) && away.Visits(rng.NextDouble()))
                     {
                         if (LensSpot(f, out var before) && GoSit(before, RestLaw.Camera))
                         {
@@ -815,9 +818,17 @@ namespace Astra.Unity
             return false;
         }
 
+        /// <summary>What she stands on stays where it is: the ground, or a floor that carries her and has stood a while
+        /// (a ship that has landed). A place on one that goes on would be left behind on her way to it.</summary>
+        bool FloorStands(Her her) => her.Carrier == null || floorStood >= RestLaw.FloorStands;
+
         /// <summary>The place before your lens, facing it, when there is one: her ground there, she in the picture
-        /// (<see cref="RestLaw.LensAway"/>), nothing between, and a straight way there that does not go through you.</summary>
-        bool LensSpot(FrameContext f, out WallSpot spot)
+        /// (<see cref="RestLaw.LensAway"/>), nothing between, and a straight way there that does not go through you.
+        /// With her shoulders in the picture where there is room for it, else as near as she fits.</summary>
+        bool LensSpot(FrameContext f, out WallSpot spot) =>
+            LensSpot(f, RestLaw.LensNear, out spot) || LensSpot(f, RestLaw.LensOff, out spot);
+
+        bool LensSpot(FrameContext f, float near, out WallSpot spot)
         {
             spot = default;
             var lens = f.Camera.transform;
@@ -827,31 +838,59 @@ namespace Astra.Unity
             var you = f.Player.Value.Feet;
             var eye = lens.position;
             float pitch = Mathf.Asin(Mathf.Clamp(lens.forward.normalized.y, -1, 1)) * Mathf.Rad2Deg;
-            float away = RestLaw.LensAway(eye.y - her.y, pitch, f.Scale);
+            // (its picture as it is drawn: a game may set it by hand, past Camera.fieldOfView)
+            float zoom = f.Camera.orthographic ? 0 : Mathf.Abs(f.Camera.projectionMatrix.m11);
+            float half = zoom > 0 ? Mathf.Atan(1f / zoom) * Mathf.Rad2Deg * RestLaw.LensPart : 0;
+            float away = RestLaw.LensAway(eye.y - her.y, pitch, f.Scale, half, near);
             if (away <= 0) return false;
             var at = eye + view * away;
             if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out var ground)) return false;
             at.y = ground.point.y;
             // (the ground there may be a step lower than where she is now)
-            if (RestLaw.LensAway(eye.y - at.y, pitch, f.Scale) <= 0) return false;
+            if (RestLaw.LensAway(eye.y - at.y, pitch, f.Scale, half, near) <= 0) return false;
             // Out of your body, and no nearer it on the way than where she sets off or ends.
             float apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude, there = new Vector3(at.x - you.x, 0, at.z - you.z).magnitude;
             if (there < 0.25f * f.Scale || StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z) < Mathf.Min(apart, there) - 0.1f) return false;
             var face = at + Vector3.up * (1.2f * f.Scale) - eye;
-            if (f.Raycast(eye, face, face.magnitude, out _) || !WalkableTo(f, feet, her, at) || !ClearTo(f, her, at)) return false;
+            if (!WalkableTo(f, feet, her, at)) return false;
+            // What you hold before your lens (a map, a passport) is neither a wall between you nor one in her way.
+            var held = f.Ignore;
+            bool blocked = true;
+            for (int i = 0; blocked && i < HeldAtMost; i++)
+            {
+                blocked = Compat.Raycast(eye, face, face.magnitude, f.GroundMask, held, out var hit) || !ClearTo(f, her, at, held, out hit);
+                if (!blocked || !Held(hit, eye, f.Scale)) break;
+                held = held == f.Ignore ? (held == null ? new HashSet<int>() : new HashSet<int>(held)) : held;
+                held.Add(hit.collider.GetInstanceID());
+            }
+            if (blocked) return false;
             spot = new WallSpot { At = at, Facing = -view };
             return true;
+        }
+
+        const int HeldAtMost = 12;
+
+        /// <summary>A small loose thing at your lens: something in your hands.</summary>
+        static bool Held(RaycastHit hit, Vector3 eye, float scale)
+        {
+            var thing = hit.collider;
+            if (thing == null || thing.attachedRigidbody == null) return false;
+            var bounds = thing.bounds;
+            return bounds.size.magnitude < RestLaw.HeldSize * scale && (bounds.center - eye).magnitude < RestLaw.HeldNear * scale;
         }
 
         const int FloorLooks = 16, FloorDraws = 80;
         static readonly float[] SitTurns = { 1f, -1f, 2.2f, -2.2f };
 
         /// <summary>Nothing her step would meet on the straight way to <paramref name="to"/>, short of the wall there.</summary>
-        static bool ClearTo(FrameContext f, Vector3 from, Vector3 to)
+        static bool ClearTo(FrameContext f, Vector3 from, Vector3 to) => ClearTo(f, from, to, f.Ignore, out _);
+
+        static bool ClearTo(FrameContext f, Vector3 from, Vector3 to, HashSet<int> ignore, out RaycastHit hit)
         {
+            hit = default;
             var d = to - from;
             float len = d.magnitude;
-            return len < 1e-3f || !f.CapsuleCast(from + Vector3.up * (StepUp + Radius), from + Vector3.up * (Height - Radius), Radius, d / len, len, out _);
+            return len < 1e-3f || !Compat.CapsuleCast(from + Vector3.up * (StepUp + Radius), from + Vector3.up * (Height - Radius), Radius, d / len, len, f.GroundMask, ignore, out hit);
         }
 
         void SitDown(FrameContext f, string token)
@@ -883,7 +922,7 @@ namespace Astra.Unity
             restLeft -= dt;
             // (at your lens she is in your way as soon as you are back)
             bool atLens = restToken == RestLaw.Camera;
-            leave |= atLens && away.AwayFor < RestLaw.After;
+            leave |= atLens && (away.AwayFor < RestLaw.After || !FloorStands(her));
             if (rest == RestPhase.Back)
             {
                 var to = wall.Value;

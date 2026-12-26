@@ -61,21 +61,49 @@ namespace Astra.Bridge
         /// <summary>How long <paramref name="token"/>'s end takes her, before she walks.</summary>
         internal static float EndOf(string token) => token == Lie ? GetUpLying : token == Camera ? LeaveLens : GetUp;
 
-        /// <summary>Before a lens she stands this far from it, at her authored size, or farther, up to <see cref="LensFar"/>,
+        /// <summary>Before a lens she stands <see cref="LensNear"/> from it, at her authored size (her face and her
+        /// shoulders in the picture; a lens over its own player's back is still clear of them), or, where there is no
+        /// room for that, this far, or farther, up to <see cref="LensFar"/>,
         /// where a lens over her would see nothing of her: her feet stay on the ground, so the top of her head,
         /// <see cref="Crown"/> high, has to be no lower than this many degrees under the middle of its picture. A lens
         /// tilted more than <see cref="LensTilt"/> has no place before it, nor one that looks lower than her chest.</summary>
-        internal const float LensOff = 0.4f, LensFar = 0.75f, LensTilt = 35f, LensLow = 1.1f, Crown = 1.3f, LensSees = 27f;
+        internal const float LensNear = 0.75f, LensOff = 0.4f, LensFar = 0.75f, LensTilt = 35f, LensLow = 1.1f, Crown = 1.3f, LensSees = 27f;
+        /// <summary>Where the lens's own picture is known, her face is in it (from <see cref="Face"/> over her ground up),
+        /// not the top of her head alone. But no farther than she knocks: her engine lifts her hand to a lens within
+        /// 1.25 of her right shoulder, and one farther she only looks at. There her eyes have to be in it still, this
+        /// many degrees inside its lower edge.</summary>
+        internal const float Face = 1.1f, Eyes = 1.2f, EyesIn = 1f, Shoulder = 1.07f, Knocks = 1.2f;
+        /// <summary>The part of a picture's half that counts: along its lower edge a game draws its bars, or a helmet's rim.</summary>
+        internal const float LensPart = 0.9f;
+        /// <summary>A floor that carries her (a ship) is one to walk up to a lens on once it has stood this long, seconds;
+        /// it stands while it goes no faster than this, units/s.</summary>
+        internal const float FloorStands = 5f, FloorStill = 0.02f;
+        /// <summary>What the player holds before their lens (a body no bigger than this, this near the lens, at her authored
+        /// size) is no wall between it and her.</summary>
+        internal const float HeldSize = 1f, HeldNear = 1.2f;
 
         /// <summary>How far from a lens <paramref name="up"/> over her ground, looking <paramref name="pitch"/> degrees up
-        /// (down: negative), she stands to be seen by it. 0: there is no place before it.</summary>
-        internal static float LensAway(float up, float pitch, float scale)
+        /// (down: negative), she stands to be seen by it, <paramref name="near"/> at least (at her authored size).
+        /// <paramref name="half"/>: degrees from the middle of its picture to the lower edge, 0: not known. 0: there is
+        /// no place before it.</summary>
+        internal static float LensAway(float up, float pitch, float scale, float half = 0, float near = LensOff)
         {
             if (!(Math.Abs(pitch) <= LensTilt) || !(scale > 0)) return 0;
             up /= scale;
             if (!(up + Math.Tan(pitch * Math.PI / 180) * LensOff >= LensLow)) return 0;
             double sees = Math.Tan((LensSees - pitch) * Math.PI / 180), under = up - Crown;
-            if (under <= sees * LensOff) return LensOff * scale;
+            if (half > 0)
+            {
+                bool Shows(double tall, double inside, double at) =>
+                    half - inside > pitch && up - tall <= at * Math.Tan(Math.Min(half - inside - pitch, 80) * Math.PI / 180);
+                double most = Math.Sqrt(Math.Max(0, Knocks * Knocks - (up - Shoulder) * (up - Shoulder)));
+                double off = Math.Max(near, under / sees);
+                if (off > Math.Max(near, LensFar) || !Shows(Face, 0, off))
+                    off = Math.Max(off, half > pitch ? (up - Face) / Math.Tan(Math.Min(half - pitch, 80) * Math.PI / 180) : most);
+                off = Math.Min(off, most);
+                return off >= LensOff && Shows(Eyes, EyesIn, off) ? (float)off * scale : 0;
+            }
+            if (under <= sees * near) return near * scale;
             return under <= sees * LensFar ? (float)(under / sees) * scale : 0;
         }
         /// <summary>From a wall, her feet: her set's wall poses have her back this far behind them, units at her
