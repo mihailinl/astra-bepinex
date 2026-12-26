@@ -420,6 +420,7 @@ namespace Astra.Unity
             frame.OwnPace = gameScale * GaitLaw.PaceAt(playersSize);
             frame.HerHeight = HerHeight * scale;
             frame.CanRest = link != null && link.Names(RestLaw.Cap);
+            frame.CanWave = link != null && link.Names(RestLaw.Back);
             frame.Gather = link?.Gather;
 
             if (integration != null)

@@ -259,4 +259,18 @@ public class StandLawTests
         for (float left = 0; left < 12; left += 0.25f)
             Assert.True(StandLaw.WalkUp(left + 0.25f, 1) >= StandLaw.WalkUp(left, 1));
     }
+
+    [Fact]
+    public void ThroughYourOwnEyesSheKeepsToThePicture()
+    {
+        float half = StandLaw.Frame(60, 16f / 9);                              // 45.7 degrees to a side
+        Assert.InRange(half, 36f, 37f);
+        Assert.Equal(StandLaw.FramedLeast, StandLaw.Frame(8, 16f / 9));       // a scope
+        Assert.Equal(StandLaw.FramedMost, StandLaw.Frame(90, 32f / 9));       // a very wide picture
+        Assert.True(StandLaw.InFrame(0, 0, 0, 1, 1f, 3f, half));
+        Assert.True(StandLaw.InFrame(5, 5, 2, 0, 8f, 4f, half));
+        Assert.False(StandLaw.InFrame(0, 0, 0, 1, 3f, 1f, half));             // to your side
+        Assert.False(StandLaw.InFrame(0, 0, 0, 1, 0.1f, -3f, half));          // behind you
+        Assert.False(StandLaw.InFrame(0, 0, 0, 1, 0, 0, half));               // in your eyes: no way to look
+    }
 }

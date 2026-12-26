@@ -150,6 +150,8 @@ namespace Astra.Unity
         RestPhase rest;
         string restToken;
         float restLeft, restStill;
+        bool waving; // the visit's end is a wave (RestLaw.WavesAt)
+        float stood, unseen, goneFor, goneMost, seenNoteIn; // diagnostics: of the time you stood still, how much she was off your picture
         // She has been told to sit down and not yet to get up; and through which cues.
         Cues restCues;
 
@@ -217,6 +219,8 @@ namespace Astra.Unity
             float person = Mathf.Max(f.Scale, 1e-3f);
             away.Step(dt, pace < Walking, view == Vector3.zero ? float.NaN : Mathf.Atan2(view.x, view.z) * Mathf.Rad2Deg,
                 Mathf.Asin(Mathf.Clamp(f.Camera.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg, target.x / person, target.z / person);
+
+            if (Verbose) TellSeen(f, dt);
 
             if (doneLeft > 0 && (doneLeft -= dt) <= 0) f.Cues.Trigger("teleport_done");
             var say = gather.Step(f.Gather, System.Environment.TickCount, dt);
@@ -623,6 +627,8 @@ namespace Astra.Unity
         /// about 30° from where she stands — a mountain is a slope; nothing solid between).</summary>
         bool PickRoam(FrameContext f)
         {
+            bool framed = Framed(f, out var sees);
+            bool seen = framed && sees.Has(f.Her.Position);
             var s = f.Follow;
             var her = f.Her.Position;
             var player = f.Player.Value.Feet;
@@ -636,14 +642,17 @@ namespace Astra.Unity
             bool filmed = StandLaw.Filmed(new Vector3(lens.x - player.x, 0, lens.z - player.z).magnitude);
             int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0, noWay = 0, moving = 0, throughYou = 0, asks = 0;
             int unseen = 0, looked = 0;
-            for (int i = 0; i < (filmed ? 60 : 12) && looked < 12; i++)
+            for (int i = 0; i < (filmed || framed ? 60 : 12) && looked < 12; i++)
             {
-                float angle = rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
+                // You stand looking through your own eyes: a spot in your picture (StandLaw.InFrame) - any, when there
+                // is none and she stands outside it already.
+                bool inside = framed && (seen || (looked < StandLaw.FramedLooks && asks < StandLaw.FramedAsks && i < 40));
+                float angle = inside ? Range(-sees.Half, sees.Half) : rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * look;
                 var at = player + dir * Range(near, s.RoamRadius);
                 float across = new Vector3(at.x - her.x, 0, at.z - her.z).magnitude;
                 if (across < 1.5f) { tooNear++; continue; }
-                if (!StandLaw.StrollInPicture(lens.x, lens.z, player.x, player.z, at.x, at.z)) { unseen++; continue; }
+                if (!StandLaw.StrollInPicture(lens.x, lens.z, player.x, player.z, at.x, at.z) || (inside && !sees.Has(at))) { unseen++; continue; }
                 looked++;
                 // The ground is looked for over the height a 30° slope climbs on the way there.
                 float rise = Mathf.Max(1.2f, across * 0.6f);
@@ -722,6 +731,7 @@ namespace Astra.Unity
         {
             var s = f.Follow;
             var her = f.Her;
+            bool framed = Framed(f, out var sees);
             switch (away.Pick(rng.NextDouble()))
             {
                 case Pastime.Rest:
@@ -729,13 +739,14 @@ namespace Astra.Unity
                     // (On something that moves, a ship, only where she stands: the wall would go on without her walk.)
                     if (her.Carrier != null)
                     {
-                        if (!WallSpot.Room(f, feet, her.Position, her.Facing, f.Scale)) return false;
+                        if ((framed && !sees.Has(her.Position)) || !WallSpot.Room(f, feet, her.Position, her.Facing, f.Scale)) return false;
                         SitDown(f, RestLaw.Floor);
                     }
                     else
                     {
                         var lens = f.Camera.transform.position;
-                        bool Seen(Vector3 at) => StandLaw.RestInPicture(lens.x, lens.z, you.x, you.z, her.Position.x, her.Position.z, at.x, at.z);
+                        bool Seen(Vector3 at) => StandLaw.RestInPicture(lens.x, lens.z, you.x, you.z, her.Position.x, her.Position.z, at.x, at.z)
+                            && (!framed || sees.Has(at));
                         bool Reach(Vector3 at) => Seen(at) && WalkableTo(f, feet, her.Position, at) && ClearTo(f, her.Position, at);
                         bool ByWall() => WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, RestLaw.Far, Range(0, 360f), rng.NextDouble(), Reach, out var spot)
                             && GoSit(spot, spot.Tall && rng.NextDouble() < RestLaw.LeanChance ? RestLaw.Lean : RestLaw.Wall);
@@ -762,6 +773,7 @@ namespace Astra.Unity
                         if (Verbose) Note?.Invoke("rest: no place before your lens now; later, from elsewhere");
                         return false;
                     }
+                    if (framed && !sees.Has(her.Position)) return false; // (into your picture first)
                     away.BeganOwn();
                     f.Cues.Trigger(RestLaw.Play);
                     idleLeft = RestLaw.PlayFor;
@@ -770,6 +782,40 @@ namespace Astra.Unity
                 default:
                     return false;
             }
+        }
+
+        /// <summary>Diagnostics: how much of the time you stood still she was off the picture, and for how long at once.</summary>
+        void TellSeen(FrameContext f, float dt)
+        {
+            if (away.AwayFor < StandLaw.FramedAfter || !f.Her.Placed) { goneFor = 0; return; }
+            stood += dt;
+            var at = f.Camera.WorldToViewportPoint(f.Her.Position + Vector3.up * (0.9f * f.Scale));
+            bool off = at.z <= 0 || at.x < 0 || at.x > 1 || at.y < 0 || at.y > 1;
+            if (off) unseen += dt;
+            goneFor = off ? goneFor + dt : 0;
+            goneMost = Mathf.Max(goneMost, goneFor);
+            if ((seenNoteIn -= dt) > 0) return;
+            seenNoteIn = 20f;
+            Note?.Invoke($"seen: off your picture {100 * unseen / stood:0}% of the {stood:0} s you stood, {goneMost:0} s at once at most");
+        }
+
+        /// <summary>What you see of the ground through your own eyes: from where, which way, how far to a side.</summary>
+        struct Sees
+        {
+            public Vector3 Eye, View;
+            public float Half;
+            public bool Has(Vector3 at) => StandLaw.InFrame(Eye.x, Eye.z, View.x, View.z, at.x, at.z, Half);
+        }
+
+        /// <summary>You stand, your view still, and look through your own eyes: she keeps to what you see
+        /// (<see cref="StandLaw.InFrame"/>). Filmed from behind you, <see cref="StandLaw.StrollInPicture"/> says it.</summary>
+        bool Framed(FrameContext f, out Sees sees)
+        {
+            var lens = f.Camera.transform;
+            var you = f.Player.Value.Feet;
+            sees = new Sees { Eye = lens.position, View = Horizontal(lens.forward), Half = StandLaw.Frame(f.Camera.fieldOfView, f.Camera.aspect) };
+            return away.AwayFor >= StandLaw.FramedAfter && sees.View != Vector3.zero
+                && !StandLaw.Filmed(new Vector3(sees.Eye.x - you.x, 0, sees.Eye.z - you.z).magnitude);
         }
 
         /// <summary>She walks to <paramref name="spot"/> and rests there (<see cref="Rest"/>, once she is at it).</summary>
@@ -912,7 +958,7 @@ namespace Astra.Unity
             gait.Stop();
             restLeft -= dt;
             // (at your lens she is in your way as soon as you are back)
-            bool atLens = restToken == RestLaw.Camera;
+            bool atLens = restToken == RestLaw.Camera, goesOff = leave;
             leave |= atLens && (away.AwayFor < RestLaw.After || !FloorStands(her));
             if (rest == RestPhase.Back)
             {
@@ -928,15 +974,28 @@ namespace Astra.Unity
             {
                 if (leave || restLeft <= 0)
                 {
+                    waving = RestLaw.WavesAt(restToken, away.AwayFor >= RestLaw.After, goesOff, f.CanWave);
+                    if (waving)
+                    {
+                        restCues = null; // its end is said by the wave
+                        f.Cues.Trigger(RestLaw.Back);
+                        if (Verbose) Note?.Invoke("rest: you are back: she waves");
+                    }
                     GetUp();
                     rest = RestPhase.Up;
-                    restLeft = atOnce ? 0 : RestLaw.EndOf(restToken);
+                    restLeft = atOnce ? 0 : waving ? RestLaw.Waves : RestLaw.EndOf(restToken);
                 }
             }
-            else if (atOnce || restLeft <= 0)
+            else if (atOnce || restLeft <= 0 || (waving && goesOff))
             {
                 BeginIdle(lookAround: true);
                 if (atLens) idleLeft = 0.3f; // a stroll, out of your face
+            }
+            if (waving && rest == RestPhase.Up && mode == Mode.Rest)
+            {
+                // Her face to you while she waves: your view has turned since she came up to it.
+                var to = Horizontal(f.Camera.transform.position - at);
+                if (to != Vector3.zero) her.Facing = Vector3.RotateTowards(her.Facing, to, 2.8f * dt, 0f);
             }
             vel = (at - her.Position) / dt;
             her.Position = at;

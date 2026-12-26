@@ -214,4 +214,15 @@ public class RestLawTests
         Assert.Equal(6, RestLaw.Leash(6, false));
         Assert.Equal(20, RestLaw.Leash(20, true));
     }
+
+    [Fact]
+    public void SheWavesOnlyAtOneWhoIsBackAndStays()
+    {
+        Assert.True(RestLaw.WavesAt(RestLaw.Camera, away: false, goesOff: false, knows: true));
+        Assert.False(RestLaw.WavesAt(RestLaw.Camera, away: true, goesOff: false, knows: true));   // her visit's time is over
+        Assert.False(RestLaw.WavesAt(RestLaw.Camera, away: false, goesOff: true, knows: true));   // she follows at once
+        Assert.False(RestLaw.WavesAt(RestLaw.Camera, away: false, goesOff: false, knows: false)); // an engine from before it
+        Assert.False(RestLaw.WavesAt(RestLaw.Floor, away: false, goesOff: false, knows: true));
+        Assert.True(RestLaw.Waves > RestLaw.LeaveLens);
+    }
 }

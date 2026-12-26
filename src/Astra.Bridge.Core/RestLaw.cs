@@ -58,6 +58,17 @@ namespace Astra.Bridge
         /// <summary>She gets up this long before she walks (they run off: at once).</summary>
         internal const float GetUp = 2.2f, GetUpLying = 3.7f, LeaveLens = 0.6f;
 
+        /// <summary>They are back while she is before their lens: she waves at them, for an engine that names it
+        /// (the cap and the cue are one word), and stands so long for it; then she leaves. They go: she follows at
+        /// once. An engine from before it: she only leaves (<see cref="End"/>).</summary>
+        internal const string Back = "player_back";
+        internal const float Waves = 4.8f;
+
+        /// <summary>Whether a visit's end is a wave: they stirred (they are not <paramref name="away"/>) and do not go
+        /// off, and her engine <paramref name="knows"/> it.</summary>
+        internal static bool WavesAt(string token, bool away, bool goesOff, bool knows) =>
+            knows && token == Camera && !away && !goesOff;
+
         /// <summary>How long <paramref name="token"/>'s end takes her, before she walks.</summary>
         internal static float EndOf(string token) => token == Lie ? GetUpLying : token == Camera ? LeaveLens : GetUp;
 

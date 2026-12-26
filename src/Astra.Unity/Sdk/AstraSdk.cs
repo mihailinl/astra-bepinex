@@ -470,6 +470,8 @@ namespace Astra.Sdk
         internal bool Newcomer;
         /// <summary>The engine knows her rests (<see cref="Astra.Bridge.RestLaw.Cap"/>).</summary>
         internal bool CanRest;
+        /// <summary>...and to wave at a player who is back (<see cref="Astra.Bridge.RestLaw.Back"/>).</summary>
+        internal bool CanWave;
         /// <summary>The engine's last word on where her stream takes shape (<see cref="Astra.Bridge.GatherLaw"/>).</summary>
         internal Astra.Bridge.GatherAsk Gather;
 

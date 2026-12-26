@@ -117,6 +117,36 @@ namespace Astra.Bridge
                 || StrollClearsLens(Nearest(hx, hz, x, z, lx, lz), (float)Math.Sqrt(sx * sx + sz * sz));
         }
 
+        /// <summary>Through your own eyes: once you have stood this long, your view still, seconds, she strolls and rests
+        /// where you see her...</summary>
+        internal const float FramedAfter = 10f;
+
+        /// <summary>...within this part of the picture's half, to a side: the whole of her, not an elbow. No narrower
+        /// and no wider than these, degrees (a scope; a picture so wide that its side is no place to look at).</summary>
+        internal const float FramedPart = 0.8f, FramedLeast = 15f, FramedMost = 45f;
+
+        /// <summary>How many spots of a stroll are looked at in the picture, and how many ways to them asked, before any
+        /// other will do, when she stands outside it: you look at a wall, and there is no place before you.</summary>
+        internal const int FramedLooks = 6, FramedAsks = 2;
+
+        /// <summary>How far to a side of the middle she is still in the picture, degrees, by the lens's
+        /// <paramref name="fov"/> (top to bottom, degrees) and the picture's <paramref name="aspect"/>.</summary>
+        internal static float Frame(float fov, float aspect)
+        {
+            double half = Math.Atan(Math.Tan(Math.Max(1f, Math.Min(fov, 170f)) * Math.PI / 360) * Math.Max(aspect, 0.1f)) * 180 / Math.PI;
+            return Math.Max(FramedLeast, Math.Min(FramedMost, (float)half * FramedPart));
+        }
+
+        /// <summary>Whether (<paramref name="x"/>, <paramref name="z"/>) is within <paramref name="half"/> degrees of
+        /// where the lens at (<paramref name="lx"/>, <paramref name="lz"/>) looks, (<paramref name="vx"/>,
+        /// <paramref name="vz"/>) over the ground.</summary>
+        internal static bool InFrame(float lx, float lz, float vx, float vz, float x, float z, float half)
+        {
+            float dx = x - lx, dz = z - lz;
+            double d = Math.Sqrt((double)dx * dx + dz * dz) * Math.Sqrt((double)vx * vx + vz * vz);
+            return d > 1e-6 && (dx * vx + dz * vz) / d >= Math.Cos(half * Math.PI / 180);
+        }
+
         /// <summary>Whether she turns to you this frame, standing: you are <paramref name="off"/> degrees off her
         /// facing, <paramref name="near"/> her or not; <paramref name="lookingAround"/> (after a stroll) she does not
         /// start.</summary>
