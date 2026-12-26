@@ -125,8 +125,8 @@ namespace Astra.Bridge
                 || StrollClearsLens(Nearest(hx, hz, x, z, lx, lz), (float)Math.Sqrt(sx * sx + sz * sz));
         }
 
-        /// <summary>Through your own eyes: once you have stood this long, your view still, seconds, she strolls and rests
-        /// where you see her...</summary>
+        /// <summary>Through your own eyes: once you have stood this long, your view still, seconds, she rests where you see
+        /// her, and comes into your picture if she is out of it (a stroll goes where you see her from the first)...</summary>
         internal const float FramedAfter = 10f;
 
         /// <summary>...within this part of the picture's half, to a side: the whole of her, not an elbow. No narrower

@@ -645,8 +645,9 @@ namespace Astra.Unity
         /// round you first, or aside, from between the camera and you.</summary>
         bool PickRoam(FrameContext f, bool round)
         {
-            bool framed = Framed(f, out var sees);
-            bool seen = framed && !outside;
+            // At once, not after StandLaw.FramedAfter: a stroll begun just before it took her behind your back.
+            bool framed = Stands(f, out var sees) && !sees.Filmed;
+            bool seen = framed && !sees.Lost(f.Her.Position);
             var s = f.Follow;
             var her = f.Her.Position;
             var player = f.Player.Value.Feet;
@@ -916,8 +917,11 @@ namespace Astra.Unity
         /// (<see cref="StandLaw.InFrame"/>). Filmed from behind you, <see cref="StandLaw.StrollInPicture"/> says it.</summary>
         bool Framed(FrameContext f, out Sees sees) => Watched(f, out sees) && !sees.Filmed;
 
-        /// <summary>You stand, your view still, whosever eyes it is from.</summary>
-        bool Watched(FrameContext f, out Sees sees)
+        /// <summary>You have stood <see cref="StandLaw.FramedAfter"/>, your view still, whosever eyes it is from.</summary>
+        bool Watched(FrameContext f, out Sees sees) => Stands(f, out sees) && away.AwayFor >= StandLaw.FramedAfter;
+
+        /// <summary>You stand and do not look about, however short a while.</summary>
+        bool Stands(FrameContext f, out Sees sees)
         {
             var lens = f.Camera.transform;
             var you = f.Player.Value.Feet;
@@ -925,7 +929,7 @@ namespace Astra.Unity
             sees.Filmed = StandLaw.Filmed(new Vector3(sees.Eye.x - you.x, 0, sees.Eye.z - you.z).magnitude);
             sees.Half = sees.Filmed ? StandLaw.LensIn : StandLaw.Frame(f.Camera.fieldOfView, f.Camera.aspect);
             sees.Edge = StandLaw.Outside(sees.Half, f.Camera.fieldOfView, f.Camera.aspect);
-            return away.AwayFor >= StandLaw.FramedAfter && sees.View != Vector3.zero;
+            return away.AwayFor > 0 && sees.View != Vector3.zero;
         }
 
         /// <summary>She walks to <paramref name="spot"/> and rests there (<see cref="Rest"/>, once she is at it).</summary>
