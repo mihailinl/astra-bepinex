@@ -226,7 +226,11 @@ namespace Astra.Unity
             outside = watched && sees.Lost(her.Position);
             coming = into.Step(watched, outside);
 
-            if (Verbose) TellSeen(f, dt);
+            if (Verbose)
+            {
+                TellSeen(f, dt);
+                TellSunk(f, dt);
+            }
 
             if (doneLeft > 0 && (doneLeft -= dt) <= 0) f.Cues.Trigger("teleport_done");
             var say = gather.Step(f.Gather, System.Environment.TickCount, dt);
@@ -847,6 +851,31 @@ namespace Astra.Unity
                 default:
                     return false;
             }
+        }
+
+        float sunkFor, sunkLookIn;
+        bool sunkSaid;
+
+        /// <summary>Diagnostics: a floor is over her feet, by more than she steps up: she stands in it (the ground is
+        /// looked for from a step over her feet down, so nothing lifts her out).</summary>
+        void TellSunk(FrameContext f, float dt)
+        {
+            if ((sunkLookIn -= dt) > 0) return;
+            sunkLookIn = 0.2f;
+            var at = f.Her.Position;
+            float top = 1.2f * f.Scale;
+            if (!f.Her.Placed || feet.AirTime > 0 || !Compat.Raycast(at + Vector3.up * top, Vector3.down, top - StepUp, f.GroundMask, f.Ignore, out var over))
+            {
+                if (sunkSaid) Note?.Invoke($"in the floor: out of it after {sunkFor:0.0} s");
+                sunkFor = 0;
+                sunkSaid = false;
+                return;
+            }
+            sunkFor += 0.2f;
+            if (sunkSaid || sunkFor < 0.4f) return;
+            sunkSaid = true;
+            var on = feet.OnGround ? feet.Ground.collider : null;
+            Note?.Invoke($"in the floor: '{over.collider.name}' (layer {LayerMask.LayerToName(over.collider.gameObject.layer)}) is {over.point.y - at.y:0.00} over her feet, which stand on '{(on != null ? on.name : "nothing")}'; you stand {f.Player.Value.Feet.y - at.y:0.00} over them; {mode} at ({at.x:0.0}, {at.y:0.0}, {at.z:0.0})");
         }
 
         /// <summary>Diagnostics: how much of the time you stood still she was off the picture, and for how long at once.</summary>
