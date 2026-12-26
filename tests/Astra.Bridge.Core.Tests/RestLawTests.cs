@@ -142,23 +142,23 @@ public class RestLawTests
         Assert.Equal(away, RestLaw.LensAway(up, pitch, scale), 0.01f);
 
     [Theory]
-    [InlineData(1.64f, 0f, 1.25f, 30f, 0.94f)]    // eyes over hers: her shoulders in the picture too
-    [InlineData(1.45f, 0f, 1f, 30f, 0.75f)]
+    [InlineData(1.64f, 0f, 1.25f, 30f, 0.5f)]     // eyes over hers: at the glass
+    [InlineData(1.45f, 0f, 1f, 30f, 0.606f)]      // as near as her face is still in the picture
     [InlineData(1.6f, 0f, 1f, 26f, 1.025f)]       // over her head: as far as her face takes
     [InlineData(3.2f, 0f, 2f, 26f, 2.05f)]        // (bigger, and they with her)
     [InlineData(1.9f, -17f, 1f, 24f, 0.867f)]     // higher still: no farther than she knocks, her eyes in the picture
     [InlineData(1.9f, 0f, 1f, 24f, 0f)]           // there they are not
     [InlineData(1.62f, -50f, 1f, 30f, 0f)]
     [InlineData(1.62f, 40f, 1f, 30f, 0f)]
-    [InlineData(1.1f, 26f, 1f, 33.7f, 0.75f)]     // a low lens looking up: near it, as over the level
-    [InlineData(1.1f, 28f, 1f, 33.7f, 0.75f)]
-    [InlineData(1.1f, 28f, 1f, 27f, 0.75f)]       // its lower edge over the level, her eyes over that
+    [InlineData(1.1f, 26f, 1f, 33.7f, 0.4f)]      // a low lens looking up: near it, as over the level
+    [InlineData(1.1f, 28f, 1f, 33.7f, 0.4f)]
+    [InlineData(1.1f, 28f, 1f, 27f, 0.4f)]        // its lower edge over the level, her eyes over that
     [InlineData(1.1f, 34f, 1f, 20f, 0f)]          // and here they are not
     [InlineData(0.6f, 0f, 1f, 30f, 0f)]
     [InlineData(3.0f, -20f, 1f, 30f, 0f)]
-    [InlineData(1.62f, 0f, 1f, float.NaN, 0.75f)] // a picture not known: by the top of her head
+    [InlineData(1.62f, 0f, 1f, float.NaN, 0.63f)] // a picture not known: by the top of her head
     public void Before_a_lens_whose_picture_is_known_her_face_is_in_it(float up, float pitch, float scale, float half, float away) =>
-        Assert.Equal(away, RestLaw.LensAway(up, pitch, scale, half, RestLaw.LensNear), 0.02f);
+        Assert.Equal(away, RestLaw.LensAway(up, pitch, scale, half, RestLaw.LensOff), 0.02f);
 
     [Theory]
     [InlineData(1f / 30, 1)]
@@ -193,7 +193,7 @@ public class RestLawTests
     public void Before_a_lens_with_little_room_she_stands_nearer()
     {
         float near = RestLaw.LensAway(1.35f, 0, 1, 30, RestLaw.LensOff);
-        Assert.InRange(near, RestLaw.LensOff, RestLaw.LensNear - 0.1f);
+        Assert.InRange(near, RestLaw.LensOff, RestLaw.LensFar - 0.1f);
     }
 
     [Fact]

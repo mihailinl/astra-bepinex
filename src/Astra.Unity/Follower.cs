@@ -951,9 +951,14 @@ namespace Astra.Unity
 
         /// <summary>The place before your lens, facing it, when there is one: her ground there, she in the picture
         /// (<see cref="RestLaw.LensAway"/>), nothing between, and a straight way there that does not go through you.
-        /// With her shoulders in the picture where there is room for it, else as near as she fits.</summary>
-        bool LensSpot(FrameContext f, out WallSpot spot) =>
-            LensSpot(f, RestLaw.LensNear, out spot) || LensSpot(f, RestLaw.LensOff, out spot);
+        /// As near as she fits: she knocks at the glass, not at the air before it.</summary>
+        bool LensSpot(FrameContext f, out WallSpot spot)
+        {
+            for (float near = RestLaw.LensOff; near < RestLaw.LensFar + 0.01f; near += RestLaw.LensStep)
+                if (LensSpot(f, near, out spot)) return true;
+            spot = default;
+            return false;
+        }
 
         bool LensSpot(FrameContext f, float near, out WallSpot spot)
         {
@@ -984,6 +989,7 @@ namespace Astra.Unity
             if (BlockedPastHeld(f, eye, (HashSet<int> ignore, out RaycastHit hit) =>
                     Compat.Raycast(eye, face, face.magnitude, f.GroundMask, ignore, out hit) || !ClearTo(f, her, at, ignore, out hit))) return false;
             spot = new WallSpot { At = at, Facing = -view };
+            if (Verbose) Note?.Invoke($"rest: before your lens, {away:0.00} off it: it is {eye.y - at.y:0.00} over her ground, looks {pitch:0}° up, {half:0}° of its picture below; her scale {f.Scale:0.00}");
             return true;
         }
 

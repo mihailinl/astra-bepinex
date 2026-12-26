@@ -72,13 +72,13 @@ namespace Astra.Bridge
         /// <summary>How long <paramref name="token"/>'s end takes her, before she walks.</summary>
         internal static float EndOf(string token) => token == Lie ? GetUpLying : token == Camera ? LeaveLens : GetUp;
 
-        /// <summary>Before a lens she stands <see cref="LensNear"/> from it, at her authored size (her face and her
-        /// shoulders in the picture; a lens over its own player's back is still clear of them), or, where there is no
-        /// room for that, this far, or farther, up to <see cref="LensFar"/>,
+        /// <summary>Before a lens she stands <see cref="LensOff"/> from it, at her authored size - at the glass, her
+        /// knuckles on it - or, where she does not fit there (a lens a little behind its own player's feet), a step
+        /// farther (<see cref="LensStep"/>), up to <see cref="LensFar"/>; and so too
         /// where a lens over her would see nothing of her: her feet stay on the ground, so the top of her head,
         /// <see cref="Crown"/> high, has to be no lower than this many degrees under the middle of its picture. A lens
         /// tilted more than <see cref="LensTilt"/> has no place before it, nor one that looks lower than her chest.</summary>
-        internal const float LensNear = 0.75f, LensOff = 0.4f, LensFar = 0.75f, LensTilt = 35f, LensLow = 1.1f, Crown = 1.3f, LensSees = 27f;
+        internal const float LensOff = 0.4f, LensStep = 0.05f, LensFar = 0.75f, LensTilt = 35f, LensLow = 1.1f, Crown = 1.3f, LensSees = 27f;
         /// <summary>Where the lens's own picture is known, her face is in it (from <see cref="Face"/> over her ground up),
         /// not the top of her head alone. But no farther than she knocks: her engine lifts her hand to a lens within
         /// 1.25 of her right shoulder, and one farther she only looks at. There her eyes have to be in it still, this
