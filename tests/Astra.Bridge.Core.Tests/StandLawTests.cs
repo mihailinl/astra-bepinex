@@ -273,4 +273,12 @@ public class StandLawTests
         Assert.False(StandLaw.InFrame(0, 0, 0, 1, 0.1f, -3f, half));          // behind you
         Assert.False(StandLaw.InFrame(0, 0, 0, 1, 0, 0, half));               // in your eyes: no way to look
     }
+
+    [Fact]
+    public void InSightSheDoesNotStrollBehindAWall()
+    {
+        Assert.False(StandLaw.GoesCovered(inPicture: true, clear: true));   // you see her: she stays
+        Assert.True(StandLaw.GoesCovered(inPicture: true, clear: false));   // a wall covers her already
+        Assert.True(StandLaw.GoesCovered(inPicture: false, clear: true));   // she is off the picture
+    }
 }

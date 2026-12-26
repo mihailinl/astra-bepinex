@@ -151,7 +151,7 @@ namespace Astra.Unity
         string restToken;
         float restLeft, restStill;
         bool waving; // the visit's end is a wave (RestLaw.WavesAt)
-        float stood, unseen, goneFor, goneMost, seenNoteIn; // diagnostics: of the time you stood still, how much she was off your picture
+        float stood, unseen, sideways, goneFor, goneMost, seenNoteIn; // diagnostics: of the time you stood still, how much she was off your picture
         // She has been told to sit down and not yet to get up; and through which cues.
         Cues restCues;
 
@@ -720,12 +720,13 @@ namespace Astra.Unity
                 }
                 return GoRoam(her, ground.point, player, false);
             }
-            // All of them covered: to the first, rather than stand still in hiding.
-            if (hidden.HasValue) return GoRoam(her, hidden.Value, player, true);
+            // All of them covered: to the first, rather than stand still in hiding; seen where she is, she stays there.
+            if (hidden.HasValue && StandLaw.GoesCovered(framed ? seen : !OffPicture(f, out _), InSight(f, her, StandLaw.ChestStanding)))
+                return GoRoam(her, hidden.Value, player, true);
             if (Verbose && (failNoteIn -= 1) <= 0)
             {
                 failNoteIn = 3;
-                Note?.Invoke($"roam: no spot in {looked + tooNear + unseen} tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way, {noWay} no way, {moving} a moving body on the way, {throughYou} through your personal space, {unseen} out of the picture{(asks > StrollAsks ? $", {StrollAsks} ways asked" : "")})");
+                Note?.Invoke($"roam: no spot in {looked + tooNear + unseen} tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way, {noWay} no way, {moving} a moving body on the way, {throughYou} through your personal space, {unseen} out of the picture, {covered} covered from the camera{(asks > StrollAsks ? $", {StrollAsks} ways asked" : "")})");
             }
             return false;
         }
@@ -741,12 +742,30 @@ namespace Astra.Unity
         }
 
         /// <summary>Nothing of the scene stands between the camera and her at <paramref name="at"/>, her chest
-        /// <paramref name="up"/> over it: a house or a rock may cover a place that is inside the picture.</summary>
+        /// <paramref name="up"/> over it: a house or a rock may cover a place that is inside the picture. What you hold
+        /// before your lens does not.</summary>
         static bool InSight(FrameContext f, Vector3 at, float up)
         {
             var lens = f.Camera.transform.position;
             var way = at + Vector3.up * (up * f.Scale) - lens;
-            return !f.Raycast(lens, way, way.magnitude, out _);
+            return !BlockedPastHeld(f, lens, (HashSet<int> ignore, out RaycastHit hit) => Compat.Raycast(lens, way, way.magnitude, f.GroundMask, ignore, out hit));
+        }
+
+        delegate bool Cast(HashSet<int> ignore, out RaycastHit hit);
+
+        /// <summary>Whether <paramref name="cast"/> meets something that is not in the player's hands
+        /// (<see cref="Compat.Held"/>: a map, a passport before the lens is no wall).</summary>
+        static bool BlockedPastHeld(FrameContext f, Vector3 lens, Cast cast)
+        {
+            var held = f.Ignore;
+            for (int i = 0; i < HeldAtMost; i++)
+            {
+                if (!cast(held, out var hit)) return false;
+                if (!Compat.Held(hit.collider, lens, RestLaw.HeldSize * f.Unit, RestLaw.HeldNear * f.Unit)) return true;
+                held = held == f.Ignore ? (held == null ? new HashSet<int>() : new HashSet<int>(held)) : held;
+                held.Add(hit.collider.GetInstanceID());
+            }
+            return true;
         }
 
         /// <summary>A stroll is due and you are away: now and then she sits down instead, by a wall or on
@@ -815,14 +834,22 @@ namespace Astra.Unity
         {
             if (away.AwayFor < StandLaw.FramedAfter || !f.Her.Placed) { goneFor = 0; return; }
             stood += dt;
-            var at = f.Camera.WorldToViewportPoint(f.Her.Position + Vector3.up * (0.9f * f.Scale));
-            bool off = at.z <= 0 || at.x < 0 || at.x > 1 || at.y < 0 || at.y > 1;
+            bool off = OffPicture(f, out bool aside);
             if (off) unseen += dt;
+            if (aside) sideways += dt;
             goneFor = off ? goneFor + dt : 0;
             goneMost = Mathf.Max(goneMost, goneFor);
             if ((seenNoteIn -= dt) > 0) return;
             seenNoteIn = 20f;
-            Note?.Invoke($"seen: off your picture {100 * unseen / stood:0}% of the {stood:0} s you stood, {goneMost:0} s at once at most");
+            Note?.Invoke($"seen: off your picture {100 * unseen / stood:0}% of the {stood:0} s you stood ({100 * sideways / stood:0}% to a side or behind, the rest over or under it), {goneMost:0} s at once at most; you look {Mathf.Asin(Mathf.Clamp(f.Camera.transform.forward.y, -1, 1)) * Mathf.Rad2Deg:0}° up now");
+        }
+
+        /// <summary>Her middle is off the camera's picture; <paramref name="aside"/>: to a side of it, or behind it.</summary>
+        static bool OffPicture(FrameContext f, out bool aside)
+        {
+            var at = f.Camera.WorldToViewportPoint(f.Her.Position + Vector3.up * (0.9f * f.Scale));
+            aside = at.z <= 0 || at.x < 0 || at.x > 1;
+            return aside || at.y < 0 || at.y > 1;
         }
 
         /// <summary>What you see of the ground through your own eyes: from where, which way, how far to a side.</summary>
@@ -926,16 +953,8 @@ namespace Astra.Unity
             var face = at + Vector3.up * (1.2f * f.Scale) - eye;
             if (!WalkableTo(f, feet, her, at)) return false;
             // What you hold before your lens (a map, a passport) is neither a wall between you nor one in her way.
-            var held = f.Ignore;
-            bool blocked = true;
-            for (int i = 0; blocked && i < HeldAtMost; i++)
-            {
-                blocked = Compat.Raycast(eye, face, face.magnitude, f.GroundMask, held, out var hit) || !ClearTo(f, her, at, held, out hit);
-                if (!blocked || !Compat.Held(hit.collider, eye, RestLaw.HeldSize * f.Unit, RestLaw.HeldNear * f.Unit)) break;
-                held = held == f.Ignore ? (held == null ? new HashSet<int>() : new HashSet<int>(held)) : held;
-                held.Add(hit.collider.GetInstanceID());
-            }
-            if (blocked) return false;
+            if (BlockedPastHeld(f, eye, (HashSet<int> ignore, out RaycastHit hit) =>
+                    Compat.Raycast(eye, face, face.magnitude, f.GroundMask, ignore, out hit) || !ClearTo(f, her, at, ignore, out hit))) return false;
             spot = new WallSpot { At = at, Facing = -view };
             return true;
         }

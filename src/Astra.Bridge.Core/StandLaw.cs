@@ -87,6 +87,10 @@ namespace Astra.Bridge
         /// where she rests or strolls to.</summary>
         internal const float ChestSitting = 0.6f, ChestStanding = 1.2f;
 
+        /// <summary>Every spot of a stroll is covered from the camera: she goes to one only when you do not see her where
+        /// she is either (she is off the picture, or something covers her there). Else she stays in sight.</summary>
+        internal static bool GoesCovered(bool inPicture, bool clear) => !(inPicture && clear);
+
         /// <summary>Whether you are filmed from off yourself: the camera this far off you across the ground.</summary>
         internal static bool Filmed(float lensToYou) => lensToYou >= LensClear;
 
