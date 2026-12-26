@@ -316,6 +316,26 @@ namespace Astra.Unity
             }
         }
 
+        /// <summary>A small thing with a body of its own (a kinematic one too: what is in a player's hands often is) this
+        /// near the lens: something in the player's hands. Where a collider's rigidbody cannot be read
+        /// (<see cref="MovingBody"/>), nothing is.</summary>
+        public static bool Held(Collider c, Vector3 lens, float size, float near)
+        {
+            if (c == null || bodiesUnread) return false;
+            try
+            {
+                if (c.attachedRigidbody == null) return false;
+                var bounds = c.bounds;
+                return bounds.size.magnitude < size && (bounds.center - lens).magnitude < near;
+            }
+            catch (System.Exception e)
+            {
+                bodiesUnread = true;
+                Astra.Sdk.AstraSdk.Warn?.Invoke($"this game's colliders do not say their rigidbody ({e.GetType().Name}: {e.Message}); what the player holds is taken as a wall");
+                return false;
+            }
+        }
+
         /// <summary>The physics moves this collider's body (<see cref="MovingBody"/>).</summary>
         public static bool Moves(Collider c) => MovingBody(c) != null;
 

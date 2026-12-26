@@ -76,10 +76,37 @@ namespace Astra.Bridge
         /// <summary>The part of a picture's half that counts: along its lower edge a game draws its bars, or a helmet's rim.</summary>
         internal const float LensPart = 0.9f;
         /// <summary>A floor that carries her (a ship) is one to walk up to a lens on once it has stood this long, seconds;
-        /// it stands while it goes no faster than this, units/s.</summary>
-        internal const float FloorStands = 5f, FloorStill = 0.02f;
-        /// <summary>What the player holds before their lens (a body no bigger than this, this near the lens, at her authored
-        /// size) is no wall between it and her.</summary>
+        /// it stands while it is no farther than this from where it stood, units (a floor that trembles goes nowhere).</summary>
+        internal const float FloorStands = 5f, FloorStill = 0.1f;
+
+        /// <summary>How long the floor that carries her has stood, whatever the frame rate: a game moves it once a
+        /// physics tick, a frame between two ticks sees it still.</summary>
+        internal struct Underfoot
+        {
+            int on;
+            float x, y, z, stood;
+
+            /// <summary>It has stood long enough (<see cref="FloorStands"/>).</summary>
+            internal bool Stands => stood >= FloorStands;
+
+            /// <summary>One frame on floor <paramref name="id"/>, which carried her by this, units.</summary>
+            internal void Step(float dt, int id, float dx, float dy, float dz)
+            {
+                x += dx;
+                y += dy;
+                z += dz;
+                if (id == on && x * x + y * y + z * z <= FloorStill * FloorStill)
+                {
+                    stood += dt;
+                    return;
+                }
+                on = id;
+                x = y = z = stood = 0;
+            }
+        }
+
+        /// <summary>What the player holds before their lens (a body no bigger than this, this near the lens, at the size
+        /// the game gives her: what is in their hands does not grow with hers) is no wall between it and her.</summary>
         internal const float HeldSize = 1f, HeldNear = 1.2f;
 
         /// <summary>How far from a lens <paramref name="up"/> over her ground, looking <paramref name="pitch"/> degrees up
@@ -94,12 +121,13 @@ namespace Astra.Bridge
             double sees = Math.Tan((LensSees - pitch) * Math.PI / 180), under = up - Crown;
             if (half > 0)
             {
-                bool Shows(double tall, double inside, double at) =>
-                    half - inside > pitch && up - tall <= at * Math.Tan(Math.Min(half - inside - pitch, 80) * Math.PI / 180);
+                // (a lens looking up may have its lower edge over the level: its slope is below 0 then)
+                double Edge(double inside) => Math.Tan(Math.Min(half - inside - pitch, 80) * Math.PI / 180);
+                bool Shows(double tall, double inside, double at) => up - tall <= at * Edge(inside);
                 double most = Math.Sqrt(Math.Max(0, Knocks * Knocks - (up - Shoulder) * (up - Shoulder)));
-                double off = Math.Max(near, under / sees);
-                if (off > Math.Max(near, LensFar) || !Shows(Face, 0, off))
-                    off = Math.Max(off, half > pitch ? (up - Face) / Math.Tan(Math.Min(half - pitch, 80) * Math.PI / 180) : most);
+                double off = sees > 0 ? Math.Max(near, under / sees) : near;
+                // Farther shows more of her only under a lower edge that goes down.
+                if (Edge(0) > 0 && (off > Math.Max(near, LensFar) || !Shows(Face, 0, off))) off = Math.Max(off, (up - Face) / Edge(0));
                 off = Math.Min(off, most);
                 return off >= LensOff && Shows(Eyes, EyesIn, off) ? (float)off * scale : 0;
             }

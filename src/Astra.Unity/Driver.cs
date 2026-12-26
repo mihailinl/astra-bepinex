@@ -416,6 +416,7 @@ namespace Astra.Unity
             if (!flat) trail.Step(frame);
             frame.Trail = trail;
             frame.Scale = scale;
+            frame.Unit = gameScale;
             frame.OwnPace = gameScale * GaitLaw.PaceAt(playersSize);
             frame.HerHeight = HerHeight * scale;
             frame.CanRest = link != null && link.Names(RestLaw.Cap);

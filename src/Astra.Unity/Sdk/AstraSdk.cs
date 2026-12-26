@@ -449,6 +449,8 @@ namespace Astra.Sdk
         internal IPathHint Trail;
         /// <summary>Her size beside her authored one.</summary>
         internal float Scale = 1;
+        /// <summary>...without the part of it the player set: a metre in this game's units.</summary>
+        internal float Unit = 1;
         /// <summary>Her own metre for her paces, units: her size in this game, the part of it the player set
         /// by <see cref="GaitLaw.PaceAt"/>.</summary>
         internal float OwnPace = 1;

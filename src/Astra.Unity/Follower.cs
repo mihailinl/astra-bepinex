@@ -133,7 +133,7 @@ namespace Astra.Unity
         Gait gait;
         // A teleport under way: vanishing in her puff, then how long until teleport_done.
         float vanishLeft, doneLeft;
-        float floorStood; // the floor that carries her has not moved this long, seconds
+        RestLaw.Underfoot floor; // the one that carries her
         // Her stream takes shape where it flies: her body is put there and stays till she is whole.
         readonly GatherLaw gather = new GatherLaw();
         bool gathering;
@@ -183,7 +183,7 @@ namespace Astra.Unity
             var her = f.Her;
             // On a moving floor her steps say nothing of being held up (Headway.On).
             headway.On(her.Carrier != null ? her.Carrier.GetInstanceID() : 0, f.Carried != Vector3.zero);
-            floorStood = f.Carried.magnitude > RestLaw.FloorStill * dt ? 0 : floorStood + dt;
+            floor.Step(dt, her.Carrier != null ? her.Carrier.GetInstanceID() : 0, f.Carried.x, f.Carried.y, f.Carried.z);
             var s = f.Follow;
             var player = f.Player.Value;
             var target = player.Feet;
@@ -820,7 +820,7 @@ namespace Astra.Unity
 
         /// <summary>What she stands on stays where it is: the ground, or a floor that carries her and has stood a while
         /// (a ship that has landed). A place on one that goes on would be left behind on her way to it.</summary>
-        bool FloorStands(Her her) => her.Carrier == null || floorStood >= RestLaw.FloorStands;
+        bool FloorStands(Her her) => her.Carrier == null || floor.Stands;
 
         /// <summary>The place before your lens, facing it, when there is one: her ground there, she in the picture
         /// (<see cref="RestLaw.LensAway"/>), nothing between, and a straight way there that does not go through you.
@@ -859,7 +859,7 @@ namespace Astra.Unity
             for (int i = 0; blocked && i < HeldAtMost; i++)
             {
                 blocked = Compat.Raycast(eye, face, face.magnitude, f.GroundMask, held, out var hit) || !ClearTo(f, her, at, held, out hit);
-                if (!blocked || !Held(hit, eye, f.Scale)) break;
+                if (!blocked || !Compat.Held(hit.collider, eye, RestLaw.HeldSize * f.Unit, RestLaw.HeldNear * f.Unit)) break;
                 held = held == f.Ignore ? (held == null ? new HashSet<int>() : new HashSet<int>(held)) : held;
                 held.Add(hit.collider.GetInstanceID());
             }
@@ -869,15 +869,6 @@ namespace Astra.Unity
         }
 
         const int HeldAtMost = 12;
-
-        /// <summary>A small loose thing at your lens: something in your hands.</summary>
-        static bool Held(RaycastHit hit, Vector3 eye, float scale)
-        {
-            var thing = hit.collider;
-            if (thing == null || thing.attachedRigidbody == null) return false;
-            var bounds = thing.bounds;
-            return bounds.size.magnitude < RestLaw.HeldSize * scale && (bounds.center - eye).magnitude < RestLaw.HeldNear * scale;
-        }
 
         const int FloorLooks = 16, FloorDraws = 80;
         static readonly float[] SitTurns = { 1f, -1f, 2.2f, -2.2f };

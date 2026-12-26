@@ -150,11 +150,44 @@ public class RestLawTests
     [InlineData(1.9f, 0f, 1f, 24f, 0f)]           // there they are not
     [InlineData(1.62f, -50f, 1f, 30f, 0f)]
     [InlineData(1.62f, 40f, 1f, 30f, 0f)]
+    [InlineData(1.1f, 26f, 1f, 33.7f, 0.75f)]     // a low lens looking up: near it, as over the level
+    [InlineData(1.1f, 28f, 1f, 33.7f, 0.75f)]
+    [InlineData(1.1f, 28f, 1f, 27f, 0.75f)]       // its lower edge over the level, her eyes over that
+    [InlineData(1.1f, 34f, 1f, 20f, 0f)]          // and here they are not
     [InlineData(0.6f, 0f, 1f, 30f, 0f)]
     [InlineData(3.0f, -20f, 1f, 30f, 0f)]
     [InlineData(1.62f, 0f, 1f, float.NaN, 0.75f)] // a picture not known: by the top of her head
     public void Before_a_lens_whose_picture_is_known_her_face_is_in_it(float up, float pitch, float scale, float half, float away) =>
         Assert.Equal(away, RestLaw.LensAway(up, pitch, scale, half, RestLaw.LensNear), 0.02f);
+
+    [Theory]
+    [InlineData(1f / 30, 1)]
+    [InlineData(1f / 400, 8)] // eight frames to a physics tick
+    public void A_floor_that_has_stood_a_while_stands(float dt, int perTick)
+    {
+        var floor = new RestLaw.Underfoot();
+        int frame = 0;
+        void Go(float seconds, int id, float speed, float tremble = 0)
+        {
+            for (float t = 0; t < seconds; t += dt, frame++)
+            {
+                bool tick = frame % perTick == 0;
+                floor.Step(dt, id, tick ? speed * dt * perTick : 0, tick ? (frame / perTick % 2 == 0 ? tremble : -tremble) : 0, 0);
+            }
+        }
+        Go(RestLaw.FloorStands - 1, 7, 0);
+        Assert.False(floor.Stands);
+        Go(1.5f, 7, 0, tremble: 0.01f);
+        Assert.True(floor.Stands);
+        Go(1, 7, 0.5f);
+        Assert.False(floor.Stands);
+        Go(60, 7, 0.1f); // however slowly it goes
+        Assert.False(floor.Stands);
+        Go(RestLaw.FloorStands + 1, 7, 0);
+        Assert.True(floor.Stands);
+        Go(1, 8, 0); // another floor
+        Assert.False(floor.Stands);
+    }
 
     [Fact]
     public void Before_a_lens_with_little_room_she_stands_nearer()
