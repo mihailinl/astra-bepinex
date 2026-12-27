@@ -108,6 +108,7 @@ change the DEFAULTS; a value you change here always wins:
 | Picture | `DepthBias` / `DepthSoftness` | 0.03 / 0.02 | the depth test, in metres |
 | Picture | `ColourSpace` | `auto` | `linear`/`gamma` if she looks too dark or washed out |
 | Picture | `MaxHeight` | 1080 | her picture's resolution (the engine's maximum; with an engine that crops — 0.2.1+ — only her rectangle of it is copied) |
+| Picture | `EdgeMargin` | 0.03125 | how much wider than the screen her picture is drawn, so that a quick turn or a step back does not cut her off at the screen's edge (more while the camera moves); `0` = never |
 | Picture | `BeforePostProcessing` | true | URP games on Unity 2022–2023: draw her before the game's post-processing, so its look (grading, pixelation, dithering) is on her too |
 | Picture | `BeforeTransparents` | `auto` | with BeforePostProcessing: `before` = drawn before the game's transparent objects (particles, glass, water in front of her cover her), `after` = over all of them (0.6.1); `auto` = before, unless a Built-in game runs its own effects there |
 | Picture | `MatchEffects` | true | Built-in games where she is drawn after the game's image effects (a game that reads its camera's depth texture for its own outlines or fog): measure what those effects do to the game's own picture (colour grading, exposure, tonemapper) and light her the same way |

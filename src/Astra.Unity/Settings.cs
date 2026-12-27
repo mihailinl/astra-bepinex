@@ -39,6 +39,7 @@ namespace Astra.Unity
         public ConfigEntry<bool> Shadows;
         public ConfigEntry<string> Flat;
 
+        public ConfigEntry<float> EdgeMargin;
         public ConfigEntry<bool> PictureAge;
         public ConfigEntry<bool> FollowLog;
         public ConfigEntry<bool> LightLog;
@@ -84,6 +85,8 @@ namespace Astra.Unity
                 // NEW key, so a profile's saved 720 stops applying. Each frame she is in is copied on
                 // the game's main thread until the engine crops to her bounding rect (H4).
                 MaxPictureHeight = c.Bind("Picture", "MaxHeight", 1080, "Her picture's height at most (the game's aspect is kept). Lower = cheaper."),
+                EdgeMargin = c.Bind("Picture", "EdgeMargin", (float)Bridge.EdgeLaw.Margin,
+                    "How much wider than the screen her picture is drawn, so that a quick turn or a step back does not cut her off at the screen's edge while it stands (0.03 = 3 %; at most 0.25); while the camera moves, more. 0 = never."),
                 BeforePostProcessing = c.Bind("Picture", "BeforePostProcessing", true,
                     "URP 2022-2023 and Built-in games: draw her inside the camera, before the game's post-processing, tested against its depth buffer, so walls drawn with any shader hide her and the game's look is on her too. Off = over the finished frame, tested against the depth texture."),
                 BeforeTransparents = c.Bind("Picture", "BeforeTransparents", "auto",

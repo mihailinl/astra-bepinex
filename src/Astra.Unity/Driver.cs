@@ -320,6 +320,9 @@ namespace Astra.Unity
                     // Only her rectangle of each picture (flag 128), where this game can copy between
                     // textures on the GPU — a few hundred KB a frame on the main thread, not ~16 MB.
                     link.Crop = Picture.CanTakeCropped;
+                    // A ring that holds the margin past the screen's edge too (EdgeLaw).
+                    link.WantWidth = settings.EdgeMargin.Value > 0 ? EdgeLaw.Want(EdgeLaw.PlainWidth, settings.EdgeMargin.Value) : 0;
+                    link.WantHeight = settings.EdgeMargin.Value > 0 ? EdgeLaw.Want(EdgeLaw.PlainHeight, settings.EdgeMargin.Value) : 0;
                     link.Foundation = AstraSdk.Version;
                     // What it sends, for Astra to show the player, asked at EVERY hello (a reconnect
                     // says the list as it is then): only with an integration (the engine keeps the
@@ -686,6 +689,7 @@ namespace Astra.Unity
             ringSession = link.Session;
             ring?.Dispose();
             ring = null;
+            shots.RingWidth = shots.RingHeight = 0;
             if (compositor != null) compositor.Ring = null;
             compositor?.Reset();
             shadow?.Reset(0);
@@ -696,6 +700,8 @@ namespace Astra.Unity
             {
                 ring = FrameRing.Open(link.Hello.Shm, settings.RingPath.Value);
                 if (compositor != null) compositor.Ring = ring;
+                shots.RingWidth = ring.MaxWidth;
+                shots.RingHeight = ring.MaxHeight;
                 // Only frames this session publishes; the ones still in the ring are the last engine's.
                 compositor?.Reset(ring.Counter);
                 BonesSession(); // the bones list and revision this session's frames carry
