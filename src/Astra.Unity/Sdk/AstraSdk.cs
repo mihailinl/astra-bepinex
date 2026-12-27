@@ -449,6 +449,8 @@ namespace Astra.Sdk
         internal IPathHint Trail;
         /// <summary>Her size beside her authored one.</summary>
         internal float Scale = 1;
+        /// <summary>...without the part of it the player set: a metre in this game's units.</summary>
+        internal float Unit = 1;
         /// <summary>Her own metre for her paces, units: her size in this game, the part of it the player set
         /// by <see cref="GaitLaw.PaceAt"/>.</summary>
         internal float OwnPace = 1;
@@ -468,6 +470,8 @@ namespace Astra.Sdk
         internal bool Newcomer;
         /// <summary>The engine knows her rests (<see cref="Astra.Bridge.RestLaw.Cap"/>).</summary>
         internal bool CanRest;
+        /// <summary>...and to wave at a player who is back (<see cref="Astra.Bridge.RestLaw.Back"/>).</summary>
+        internal bool CanWave;
         /// <summary>The engine's last word on where her stream takes shape (<see cref="Astra.Bridge.GatherLaw"/>).</summary>
         internal Astra.Bridge.GatherAsk Gather;
 

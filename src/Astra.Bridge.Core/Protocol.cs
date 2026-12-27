@@ -299,12 +299,19 @@ namespace Astra.Bridge
         /// <see cref="MaxBones"/>th, are left out (more would refuse the whole hello); a name that is no
         /// humanoid bone is the engine's to drop (it warns <c>bone_unknown</c>).</param>
         public static string Hello(string client, string token, string shadow, string game, string foundation, string integration, bool crop,
-            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones)
+            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones) =>
+            Hello(client, token, shadow, game, foundation, integration, crop, parameters, caps, bones, 0, 0);
+
+        /// <summary>...and <c>want</c>: the largest picture this game will ask for, <paramref name="wantWidth"/>
+        /// by <paramref name="wantHeight"/> pixels (either under 1 = not said; past 8192 = 8192).</summary>
+        internal static string Hello(string client, string token, string shadow, string game, string foundation, string integration, bool crop,
+            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones, int wantWidth, int wantHeight)
         {
             var w = Begin("hello").Num("v", ProtocolVersion).Str("client", client ?? "unknown");
             if (!string.IsNullOrEmpty(token)) w.Str("token", token);
             if (!string.IsNullOrEmpty(shadow)) w.Str("shadow", shadow);
             if (crop) w.Bool("crop", true);
+            if (wantWidth > 0 && wantHeight > 0) w.Nums("want", new double[] { Math.Min(wantWidth, 8192), Math.Min(wantHeight, 8192) }, 2);
             if (!string.IsNullOrEmpty(game)) w.Str("game", game);
             if (!string.IsNullOrEmpty(foundation)) w.Str("foundation", foundation);
             if (!string.IsNullOrEmpty(integration)) w.Str("integration", integration);

@@ -121,6 +121,7 @@ namespace Astra.Unity
         /// to a menu's camera and back would otherwise bounce her between the desktop and the game.</summary>
         void SendCamera(Camera cam, int view = 0)
         {
+            shots.Margin = settings.EdgeMargin.Value;
             string json = shots.Message(cam, settings.MaxPictureHeight.Value, view, compositor?.HerCentre, compositor?.Carrier);
             if (json == null && shots.Refusal != null)
             {

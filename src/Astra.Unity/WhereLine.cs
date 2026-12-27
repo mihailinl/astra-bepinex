@@ -41,7 +41,8 @@ namespace Astra.Unity
             if (ageLine && a.Draws > 0)
                 log.LogInfo($"picture age: in 10 s {a.Draws} draws from {pictures} new pictures, each " +
                     $"{(double)a.Frames / a.Draws:0.0} game frames / {a.Seconds / a.Draws * 1000:0.0} ms old on average (at most {a.FramesMax} / {a.SecondsMax * 1000:0} ms); " +
-                    $"since its camera the camera had turned {a.Degrees / a.Draws:0.00}° (at most {a.DegreesMax:0.0}°) and moved {a.Metres / a.Draws * 100:0.0} cm (at most {a.MetresMax * 100:0} cm)");
+                    $"since its camera the camera had turned {a.Degrees / a.Draws:0.00}° (at most {a.DegreesMax:0.0}°) and moved {a.Metres / a.Draws * 100:0.0} cm (at most {a.MetresMax * 100:0} cm); " +
+                    $"{a.Short} pictures ended inside the screen, by at most {System.Math.Min(a.ShortMax, 9.99) * 100:0.0} % of its half");
             string state, where;
             if (!her.Placed)
             {
