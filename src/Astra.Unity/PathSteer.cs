@@ -42,6 +42,19 @@ namespace Astra.Unity
         /// <summary>How long the hint has found no way to where she is going (0 while it has one).</summary>
         internal float NoWayFor { get; private set; }
 
+        /// <summary>Whether the hint knows the ground at <paramref name="at"/>: one that cannot tell says it does.</summary>
+        internal bool Knows(IPathHint hint, Vector3 at)
+        {
+            try
+            {
+                return !(hint is IGroundHint ground) || ground.Knows(at);
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
         /// <summary>How long she has stood before a door that is a wall to her (<see cref="DoorStep.Wall"/>): held
         /// up there, seconds (0 otherwise).</summary>
         internal float DoorWallFor { get; private set; }

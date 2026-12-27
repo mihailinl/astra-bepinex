@@ -365,7 +365,7 @@ namespace Astra.Unity
                     if (ownWay) f.Paths = null;
                     want = paths.Steer(f, her.Position, roamTo, want, gait.Speed, dt, Verbose ? Note : null, opensDoors: false);
                     // No way to the stroll's spot, a closed door on it, or a long way round to it: the stroll ends.
-                    if (paths.NoWayFor > 0 || paths.AtDoor || (paths.Bent && PathLaw.StrollTooFarRound(paths.Remaining(her.Position),
+                    if ((paths.NoWayFor > 0 && PathLaw.NoWayEnds(wall.HasValue, paths.Knows(f.Paths, her.Position))) || paths.AtDoor || (paths.Bent && PathLaw.StrollTooFarRound(paths.Remaining(her.Position),
                             new Vector3(roamTo.x - her.Position.x, 0, roamTo.z - her.Position.z).magnitude)))
                         roamLeft = Mathf.Min(roamLeft, 0.4f);
                     break;
