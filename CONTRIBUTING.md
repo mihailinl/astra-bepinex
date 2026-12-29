@@ -54,6 +54,7 @@ for more Unity lines, robustness for IL2CPP builds, and new integrations.
 | `src/Astra.Unity.Sdk` | Packs both `Astra.Unity.dll` builds into the `Astra.Unity.Sdk` NuGet package that integrations compile against. |
 | `templates/` | The `dotnet new astra-integration` template: a releasable integration repository (manifest, fetch and zip scripts, release workflow). Its `tools/fetch.sh` pins the foundation release it builds against by digest: bump it with each release. |
 | `tests/Astra.Bridge.Core.Tests` | xUnit tests for `Astra.Bridge.Core` (plus two end-to-end tests that need an engine). |
+| `tests/WalkRoutes` | The stock follower walked along `docs/walk-routes.json` with no game, on a small stand-in for Unity. `tools/walk_routes.py --unity` runs and judges it. |
 | `tests/TestbedIntegration` | An integration made from the template, for the testbed. It compiles against this checkout's foundation, not the SDK package. |
 | `tools/` | `pack.sh` (build everything), `build-bundles.sh` (shader bundles), `check-game-members/` (metadata checks against a game), `make-runner-gi.sh` and `make-runner-il2cpp-gi.sh` (the release zips), `check-runner-version.sh` and `pin-template.sh` ([releasing](#releasing)), `check-template.sh` (generates, builds and packs repositories from the template, with hostile names), `check-protocol-sync.sh` (`docs/PROTOCOL.md` and `docs/INTEGRATION-PACKS.md` against the engine's `BRIDGE.md` and `integration-packs.md`). |
 | `unity/AstraShaders` | The composite shader (`Assets/Astra/AstraComposite.shader`), its bundle builder (`Assets/Editor/BuildBundles.cs`) and the committed bundles (`Build/`). |
@@ -446,6 +447,8 @@ Checklist:
       `ASTRA_ENGINE_DIR` set; the check prints SKIP without one).
 - [ ] A number of how she walks, stops, strolls or rests that changed or is new is in `docs/walk-rules.json` too
       (`WalkRulesTests` says which): the runners with walking code of their own (astra-reshade) follow that file
+- [ ] How she walks beside, after or round a player changed: `tools/walk_routes.py --unity` (the .NET 8 SDK, no game) keeps
+      within `docs/walk-routes.json`. The limits are the same for every runner, so a change of them is one for them all
 - [ ] No version bumps. The maintainers set versions at release (`Directory.Build.props`,
       `runner/*/astra-gi.toml`).
 
