@@ -225,8 +225,13 @@ namespace Astra.Unity
             !disposed && !matching.Off && cam != null && cam == lightCamera ? Grade.PassCopy(after) : null;
         Camera lightCamera;
 
-        /// <summary>An adapter's copy failed inside the render and switched itself off: said once by it.</summary>
-        public void PictureCopyFailed(string why) => Warn?.Invoke($"the light about her in the picture is not read any more: {why}");
+        /// <summary>An adapter's copy failed inside the render and switched itself off: said once by it. Her
+        /// engine is not told the last reading for ever: it lights her by the scene again.</summary>
+        public void PictureCopyFailed(string why)
+        {
+            Grade.LosePass();
+            Warn?.Invoke($"the light about her in the picture is not read any more: {why}");
+        }
 
         void ReadGradeNow((Camera cam, Vector3 feet, float height, bool placed) her)
         {

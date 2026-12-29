@@ -106,6 +106,14 @@ namespace Astra.Unity
             return after ? this.after : before;
         }
 
+        /// <summary>Her pass makes no copies any more: what they showed is forgotten, a read still under way too.
+        /// Called inside the render, so the textures stay until <see cref="Stop"/>.</summary>
+        public void LosePass()
+        {
+            passBefore = passAfter = -1000;
+            Detach();
+        }
+
         /// <summary>Her pass is making both copies.</summary>
         bool InPass => attached == null && passBefore == passAfter && Time.frameCount - passBefore < 30;
 

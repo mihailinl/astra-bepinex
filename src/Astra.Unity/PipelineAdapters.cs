@@ -242,7 +242,7 @@ namespace Astra.Unity
             catch (Exception e) { why = Feature.Describe(e); }
             if (why == null) return;
             copyPicture = null;
-            Adapters.Warn?.Invoke($"the light about her in the picture is not read any more: {why}");
+            compositor.PictureCopyFailed(why);
         }
 
         /// <summary>URP's <c>2^postExposure</c> multiplier from its active ColorAdjustments volume
