@@ -52,7 +52,7 @@ namespace Astra.Unity
 
         /// <summary><c>SetRenderAttachment(texture, index, flags, mipLevel, depthSlice)</c> — the
         /// overload every line declares abstract — on whichever interface this game declares it.</summary>
-        static Action<IRasterRenderGraphBuilder, TextureHandle, int, AccessFlags, int, int> setRenderAttachment;
+        internal static Action<IRasterRenderGraphBuilder, TextureHandle, int, AccessFlags, int, int> setRenderAttachment;
 
         /// <summary>Bind what differs between Unity 6 lines, once, before the first <see cref="Enqueue"/>.
         /// Throws <see cref="MissingMethodException"/> naming the member when this game declares none.
@@ -180,6 +180,99 @@ namespace Astra.Unity
                 p.Block.SetTexture(IdGameDepth, p.Depth);
                 ctx.cmd.DrawProcedural(Matrix4x4.identity, p.Compositor.Material, 0, MeshTopology.Triangles, 3, 1, p.Block);
             }
+        }
+    }
+
+    /// <summary>
+    /// The camera's finished picture, small, right before her pass and right after it: what lights her
+    /// besides the scene's lamps is read from it (<see cref="PictureGrade.PassCopy"/>). Two passes of their
+    /// own at her pass's event, queued around it. OPTIONAL, outside her pass's proof and proven on its own:
+    /// a line that lacks what it names, or a failure inside the render, costs only this reading. Render
+    /// graph only: in Compatibility Mode the copies are not made.
+    /// </summary>
+    static class Urp17Seen
+    {
+        static CopyPass before, after;
+        static readonly Feature running = new Feature("the copies of the picture about her");
+
+        /// <summary>Queue the copy before her pass or <paramref name="last"/> after it, where one is wanted.
+        /// Why it switched itself off, or null. Called by reflection (<c>UrpHook</c>).</summary>
+        static string Enqueue(Camera cam, Compositor compositor, bool last)
+        {
+            if (running.Off) return running.Why;
+            var to = compositor.PictureCopy(cam, last);
+            if (to == null) return null;
+            var data = cam.GetUniversalAdditionalCameraData();
+            var renderer = data != null ? data.scriptableRenderer : null;
+            if (renderer == null) return null;
+            var pass = last ? after ??= new CopyPass() : before ??= new CopyPass();
+            pass.Into(to);
+            renderer.EnqueuePass(pass);
+            return null;
+        }
+
+        sealed class CopyPass : ScriptableRenderPass
+        {
+            RenderTexture to;
+            RTHandle handle;
+
+            sealed class PassData
+            {
+                public TextureHandle From;
+            }
+
+            static readonly BaseRenderFunc<PassData, RasterGraphContext> copyFunc = CopyGuarded;
+
+            public CopyPass()
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingPostProcessing;
+            }
+
+            public void Into(RenderTexture rt)
+            {
+                if (to == rt && handle != null) return;
+                handle?.Release(); // its texture is gone already: the foundation makes both anew
+                to = rt;
+                handle = RTHandles.Alloc(rt);
+            }
+
+#pragma warning disable CS0618, CS0672 // Compatibility Mode: nothing to do, and URP's own says so in the log each frame
+            public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData) { }
+#pragma warning restore CS0618, CS0672
+
+            public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
+            {
+                if (running.Off) return;
+                try { Record(graph, frame); }
+                catch (Exception e) { running.Fail(e); }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            void Record(RenderGraph graph, ContextContainer frame)
+            {
+                var res = frame.Get<UniversalResourceData>();
+                // The screen itself cannot be read; a camera that draws into it has no copy.
+                if (to == null || res.isActiveTargetBackBuffer || !res.activeColorTexture.IsValid()) return;
+                using (var b = graph.AddRasterRenderPass<PassData>("Astra picture", out var d))
+                {
+                    d.From = res.activeColorTexture;
+                    b.UseTexture(d.From, AccessFlags.Read);
+                    Urp17.setRenderAttachment(b, graph.ImportTexture(handle), 0, AccessFlags.WriteAll, 0, -1);
+                    b.AllowPassCulling(false);
+                    b.SetRenderFunc(copyFunc);
+                }
+            }
+
+            static void CopyGuarded(PassData p, RasterGraphContext ctx)
+            {
+                if (running.Off) return;
+                try { Copy(p, ctx); }
+                catch (Exception e) { running.Fail(e); }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void Copy(PassData p, RasterGraphContext ctx) =>
+                Blitter.BlitTexture(ctx.cmd, p.From, new Vector4(1, 1, 0, 0), 0, true);
         }
     }
 

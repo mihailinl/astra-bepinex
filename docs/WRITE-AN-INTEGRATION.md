@@ -239,7 +239,7 @@ from.
 | `GroundLayers` | comma-separated layer names she walks on and bumps into |
 | `GroundMask` | the same as a layer mask; wins over `GroundLayers` |
 | `DepthBias`, `DepthSoftness` | the depth test, in metres |
-| `MatchEffects`, `MatchLight` | her light by the game's picture, where she is drawn after its image effects: whether it follows what the effects do, and how far (0..1) the light about her moves hers |
+| `MatchEffects`, `MatchLight` | her light by the game's picture: whether it follows what the image effects do (where she is drawn after them), and how far (0..1) the light about her moves hers |
 
 She takes up a new player height only after it has held for a second, but report 0 whenever the
 player is not standing anyway.

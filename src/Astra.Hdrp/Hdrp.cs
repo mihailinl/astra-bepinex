@@ -85,12 +85,30 @@ namespace Astra.Unity
                 if (read) Read(ctx, box, match, isBefore: true);
                 // The thing beside her, as the world shows it before she is drawn.
                 if (withRef) ReadReference(ctx, refBox, match);
+                Copy(ctx, c, after: false);
                 CoreUtils.SetRenderTarget(ctx.cmd, ctx.cameraColorBuffer, ctx.cameraDepthBuffer, ClearFlag.None);
                 ctx.cmd.DrawProcedural(Matrix4x4.identity, c.Material, Compositor.DepthBufferPass, MeshTopology.Triangles, 3, 1, block);
+                Copy(ctx, c, after: true);
                 if (read)
                 {
                     Read(ctx, box, match, isBefore: false);
                     match.Sent(box.width, box.height, injectionPoint.ToString(), withRef, ctx.hdCamera.actualHeight);
+                }
+            }
+
+            static readonly Feature copying = new Feature("the light about her in the picture");
+
+            /// <summary>The picture, small, right before she is drawn or right <paramref name="after"/>: what
+            /// lights her besides the scene's lamps is read from it (<see cref="HdrpSeen"/>). A failure costs
+            /// only that reading.</summary>
+            static void Copy(CustomPassContext ctx, Compositor c, bool after)
+            {
+                if (copying.Off) return;
+                try { HdrpSeen.Copy(ctx, c, after); }
+                catch (Exception e)
+                {
+                    copying.Fail(e);
+                    c.PictureCopyFailed(copying.Why);
                 }
             }
 
@@ -134,6 +152,29 @@ namespace Astra.Unity
                 ctx.cmd.RequestAsyncReadback(rt, 0, box.x, box.width, box.y, box.height, 0, 1, TextureFormat.RGBAFloat,
                     r => match.Took(r, pair, isBefore));
             }
+        }
+    }
+
+    /// <summary>The camera's finished picture, small, for <see cref="PictureGrade.PassCopy"/>. Its own class,
+    /// outside the pass's proof (<see cref="Hdrp"/>): an HDRP that lacks what it names loses only this.</summary>
+    static class HdrpSeen
+    {
+        static readonly RenderTexture[] textures = new RenderTexture[2];
+        static readonly RTHandle[] handles = new RTHandle[2];
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void Copy(CustomPassContext ctx, Compositor c, bool after)
+        {
+            var to = c.PictureCopy(ctx.hdCamera.camera, after);
+            if (to == null) return;
+            int i = after ? 1 : 0;
+            if (textures[i] != to || handles[i] == null)
+            {
+                handles[i]?.Release(); // its texture is gone already: the foundation makes both anew
+                textures[i] = to;
+                handles[i] = RTHandles.Alloc(to);
+            }
+            HDUtils.BlitCameraTexture(ctx.cmd, ctx.cameraColorBuffer, handles[i], 0f, true);
         }
     }
 

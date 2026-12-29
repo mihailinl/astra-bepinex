@@ -213,12 +213,24 @@ namespace Astra.Unity
 #if !IL2CPP
             Grade.Failed ??= e => matching.Fail(e, Warn, stopGrade);
 #endif
+            Grade.Strength = Mathf.Clamp01(Settings.Pick(settings.MatchLight, Defaults?.MatchLight));
             matching.Run(readGrade ??= ReadGradeNow, (cam, feet, height, placed), Warn, stopGrade ??= Grade.Stop);
             return Grade.Gain;
         }
 
+        /// <summary>The copy of the camera's picture an adapter's pass is to make, right before she is drawn or
+        /// right <paramref name="after"/> (<see cref="PictureGrade.PassCopy"/>); null = none, for any camera but
+        /// the one she is lit for.</summary>
+        public RenderTexture PictureCopy(Camera cam, bool after) =>
+            !disposed && !matching.Off && cam != null && cam == lightCamera ? Grade.PassCopy(after) : null;
+        Camera lightCamera;
+
+        /// <summary>An adapter's copy failed inside the render and switched itself off: said once by it.</summary>
+        public void PictureCopyFailed(string why) => Warn?.Invoke($"the light about her in the picture is not read any more: {why}");
+
         void ReadGradeNow((Camera cam, Vector3 feet, float height, bool placed) her)
         {
+            lightCamera = her.cam;
             Grade.Her = her.placed ? PictureGrade.AreaOf(her.cam, her.feet, her.height) : null;
             Grade.Tick();
         }
@@ -763,7 +775,6 @@ namespace Astra.Unity
             // do to the game's own picture is measured, and her light follows it (PictureGrade).
             // The world about her in the same picture moves her light part of the way there (MatchLight).
             Grade.Effects = Settings.Pick(settings.MatchEffects, Defaults?.MatchEffects);
-            Grade.Strength = Mathf.Clamp01(Settings.Pick(settings.MatchLight, Defaults?.MatchLight));
             if (!inside && (Grade.Effects || Grade.Strength > 0f)) matching.Run(attachGrade ??= Grade.Attach, cam, Warn, stopGrade ??= Grade.Stop);
             else Grade.Detach();
             if (attached != cam || attachedEvt != evt)

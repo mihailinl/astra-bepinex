@@ -155,6 +155,10 @@ namespace Astra.Unity
         /// <c>light.gain</c>): sent as it is, it lands on her AFTER her band. False = an older engine,
         /// where it goes into the light values instead, and her band's curve flattens it.</summary>
         public bool GainField { get; set; }
+
+        /// <summary>What the game's picture shows (<see cref="PictureGrade.Seen"/>), sent as <c>light.seen</c>;
+        /// null = nothing read, or an engine that does not take the word.</summary>
+        public Seen? Seen { get; set; }
         readonly List<Lamp> gradedLamps = new List<Lamp>();
         readonly List<Sun> gradedSuns = new List<Sun>();
         readonly Vec3[] gradedCube = new Vec3[6];
@@ -264,11 +268,11 @@ namespace Astra.Unity
                 b += f.Z / 6;
             }
             Fog? fog = SendFog ? BuildFog(s, open, r, g, b, chest) : null;
-            string json = Grade == Vector3.one
+            string json = Grade == Vector3.one && Seen == null
                 ? Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog)
-                : GainField
+                : GainField || Seen != null // an engine that takes `seen` takes `gain`
                     ? Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog,
-                        new Vec3(Grade.x, Grade.y, Grade.z))
+                        Grade == Vector3.one ? (Vec3?)null : new Vec3(Grade.x, Grade.y, Grade.z), Seen)
                     : GradedLight(s, new Vec3(r, g, b), ambientSrc, open, look, fog);
             if (wantSummary)
             {
