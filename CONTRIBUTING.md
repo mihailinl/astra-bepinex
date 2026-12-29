@@ -444,6 +444,8 @@ Checklist:
 - [ ] The protocol changes only in the engine's `BRIDGE.md`; `docs/PROTOCOL.md` follows it (and `docs/INTEGRATION-PACKS.md` follows the engine's `integration-packs.md`; both: `tools/check-protocol-sync.sh --write`)
       (`tools/check-protocol-sync.sh --write`, with the engine checked out beside this repository or
       `ASTRA_ENGINE_DIR` set; the check prints SKIP without one).
+- [ ] A number of how she walks, stops, strolls or rests that changed or is new is in `docs/walk-rules.json` too
+      (`WalkRulesTests` says which): the runners with walking code of their own (astra-reshade) follow that file
 - [ ] No version bumps. The maintainers set versions at release (`Directory.Build.props`,
       `runner/*/astra-gi.toml`).
 
