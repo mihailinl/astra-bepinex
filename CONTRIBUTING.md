@@ -162,7 +162,9 @@ other missing type fails the build with a compiler error that names it; isolate 
 `tools/make-runner-gi.sh` and `tools/make-runner-il2cpp-gi.sh` lay out the release zips of "Astra
 for any Unity game" (`artifacts/astra-gi.zip`, `artifacts/astra-gi-il2cpp.zip`). They download
 BepInEx and check its digest, and refuse a runner manifest whose `version` is not the foundation's
-(`tools/check-runner-version.sh`). The Mono runner's run is the release's FULL build
+(`tools/check-runner-version.sh`) and a foundation without a public type or member the last
+published one has (`tools/check-foundation-compat.sh`): Astra may put a newer foundation of the same
+major version under an integration that was built on an older one. The Mono runner's run is the release's FULL build
 (`ASTRA_PACK_REQUIRE=all`): it needs all three adapters (`URP17_REF_DIR`, `URP14_REF_DIR`,
 `HDRP_REF_DIR`) and an interop that keeps everything (its first argument, or `IL2CPP_INTEROP_DIR`),
 and the SDK and template packages it leaves in `artifacts/nuget` are the release's. The IL2CPP
