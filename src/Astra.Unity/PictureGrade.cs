@@ -58,7 +58,7 @@ namespace Astra.Unity
         readonly LastThree nearHeld = new LastThree(); // the colour about her as shown: what her engine is told
         Vec3 near, all;
         bool told;
-        int passBefore = -1000, passAfter = -1000; // the frames her pass last made its copies in
+        int passBefore = -1000, passAfter = -1000, passAsked; // the frames her pass last made its copies in
         bool unevenSaid;
         readonly float[] b = new float[W * H * 3], a = new float[W * H * 3];
         Func<int, int, bool> isHers;
@@ -96,20 +96,31 @@ namespace Astra.Unity
 
         /// <summary>The copy her own pass is to make of the camera's finished picture, right
         /// <paramref name="after"/> it draws her or right before; null = none wanted (an older engine: such
-        /// a game's light is the scene's alone there, as it was).</summary>
+        /// a game's light is the scene's alone there, as it was). Made, it is said so (<see cref="PassCopied"/>).</summary>
         public RenderTexture PassCopy(bool after)
         {
             if (gaveUp || !TellEngine || !(Strength > 0f)) return null;
+            // Asked for frame after frame and none made (the camera draws to the screen now): what the last ones
+            // showed is old, and would keep her as dark as it was then.
+            if (++passAsked > 120) LosePass();
             Make();
+            return after ? this.after : before;
+        }
+
+        /// <summary>Her pass made that copy in this frame. One that was asked for and not made (a camera drawing
+        /// straight to the screen, URP's Compatibility Mode) is no picture, and nothing is read from it.</summary>
+        public void PassCopied(bool after)
+        {
+            passAsked = 0;
             if (after) passAfter = Time.frameCount;
             else passBefore = Time.frameCount;
-            return after ? this.after : before;
         }
 
         /// <summary>Her pass makes no copies any more: what they showed is forgotten, a read still under way too.
         /// Called inside the render, so the textures stay until <see cref="Stop"/>.</summary>
         public void LosePass()
         {
+            passAsked = 0;
             passBefore = passAfter = -1000;
             Detach();
         }

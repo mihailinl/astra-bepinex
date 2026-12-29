@@ -175,6 +175,7 @@ namespace Astra.Unity
                 handles[i] = RTHandles.Alloc(to);
             }
             HDUtils.BlitCameraTexture(ctx.cmd, ctx.cameraColorBuffer, handles[i], 0f, true);
+            c.PictureCopied(after);
         }
     }
 

@@ -223,6 +223,9 @@ namespace Astra.Unity
         /// the one she is lit for.</summary>
         public RenderTexture PictureCopy(Camera cam, bool after) =>
             !disposed && !matching.Off && cam != null && cam == lightCamera ? Grade.PassCopy(after) : null;
+
+        /// <summary>That copy was made in this frame (<see cref="PictureGrade.PassCopied"/>).</summary>
+        public void PictureCopied(bool after) => Grade.PassCopied(after);
         Camera lightCamera;
 
         /// <summary>An adapter's copy failed inside the render and switched itself off: said once by it. Her

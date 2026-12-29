@@ -206,7 +206,7 @@ namespace Astra.Unity
             var renderer = data != null ? data.scriptableRenderer : null;
             if (renderer == null) return null;
             var pass = last ? after ??= new CopyPass() : before ??= new CopyPass();
-            pass.Into(to);
+            pass.Into(to, compositor, last);
             renderer.EnqueuePass(pass);
             return null;
         }
@@ -215,6 +215,8 @@ namespace Astra.Unity
         {
             RenderTexture to;
             RTHandle handle;
+            Compositor compositor;
+            bool last;
 
             sealed class PassData
             {
@@ -228,8 +230,10 @@ namespace Astra.Unity
                 renderPassEvent = RenderPassEvent.AfterRenderingPostProcessing;
             }
 
-            public void Into(RenderTexture rt)
+            public void Into(RenderTexture rt, Compositor c, bool after)
             {
+                compositor = c;
+                last = after;
                 if (to == rt && handle != null) return;
                 handle?.Release(); // its texture is gone already: the foundation makes both anew
                 to = rt;
@@ -261,6 +265,7 @@ namespace Astra.Unity
                     b.AllowPassCulling(false);
                     b.SetRenderFunc(copyFunc);
                 }
+                compositor.PictureCopied(last);
             }
 
             static void CopyGuarded(PassData p, RasterGraphContext ctx)
