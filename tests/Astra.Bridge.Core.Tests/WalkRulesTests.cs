@@ -35,7 +35,8 @@ public class WalkRulesTests
         "Headway.LeanSpeed", "Headway.Bucket", "Headway.Kept",
         "HurryLaw.Eases", "HurryLaw.Gains", "HurryLaw.PaceTau", "HurryLaw.Cut",
         "Follower.Radius", "Follower.Height", "Follower.StepUp", "Follower.Skin", "Follower.PathEvery",
-        "Follower.FloorLooks", "Follower.StrollAsks",
+        "Follower.FloorLooks", "Follower.FloorDraws", "Follower.StrollAsks", "Follower.HeldAtMost",
+        "StandLaw.FramedLooks", "StandLaw.FramedAsks",
     };
 
     static readonly string Root = FindRoot();
@@ -81,7 +82,7 @@ public class WalkRulesTests
         var code = InTheCode();
         var wrong = Rules().Where(r => !code.TryGetValue(r.Key, out var v) || v != r.Value)
             .Select(r => $"{r.Key}: {r.Value} in docs/walk-rules.json, {(code.TryGetValue(r.Key, out var v) ? v?.ToString() ?? "no plain number" : "nothing")} in the code");
-        Assert.Empty(wrong);
+        Assert.True(!wrong.Any(), string.Join("\n", wrong));
     }
 
     [Fact]
@@ -89,6 +90,7 @@ public class WalkRulesTests
     {
         var rules = Rules();
         // Not said: add it to docs/walk-rules.json (the other runners then follow it), or to Own above.
-        Assert.Empty(InTheCode().Keys.Where(k => !rules.ContainsKey(k) && !Own.Contains(k)));
+        var unsaid = InTheCode().Keys.Where(k => !rules.ContainsKey(k) && !Own.Contains(k)).ToList();
+        Assert.True(unsaid.Count == 0, string.Join("\n", unsaid));
     }
 }
