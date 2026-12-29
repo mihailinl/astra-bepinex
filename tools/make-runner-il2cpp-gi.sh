@@ -50,4 +50,5 @@ printf 'BepInEx 6 (IL2CPP) bleeding-edge build 788 (LGPL-2.1): https://github.co
 cp runner/il2cpp/astra-gi.toml "$Z/astra-gi.toml"
 mkdir -p artifacts && rm -f artifacts/astra-gi-il2cpp.zip
 ( cd "$Z" && zip -qr - . ) > artifacts/astra-gi-il2cpp.zip
+bash tools/check-foundation-compat.sh artifacts/astra-gi-il2cpp.zip || { rm -f artifacts/astra-gi-il2cpp.zip; exit 1; }
 echo "wrote $(pwd)/artifacts/astra-gi-il2cpp.zip ($(unzip -l artifacts/astra-gi-il2cpp.zip | tail -1 | awk '{print $2}') files, sha256 $(sha256sum artifacts/astra-gi-il2cpp.zip | cut -c1-16)…)"

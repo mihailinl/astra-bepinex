@@ -41,4 +41,5 @@ cp runner/licenses/BepInEx-LICENSE.txt "$Z/licenses/BepInEx-LICENSE.txt"
 cp runner/astra-gi.toml "$Z/astra-gi.toml"
 mkdir -p artifacts && rm -f artifacts/astra-gi.zip
 ( cd "$Z" && zip -qr - . ) > artifacts/astra-gi.zip
+bash tools/check-foundation-compat.sh artifacts/astra-gi.zip || { rm -f artifacts/astra-gi.zip; exit 1; }
 echo "wrote $(pwd)/artifacts/astra-gi.zip ($(unzip -l artifacts/astra-gi.zip | tail -1 | awk '{print $2}') files, sha256 $(sha256sum artifacts/astra-gi.zip | cut -c1-16)…)"
