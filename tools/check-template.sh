@@ -270,6 +270,19 @@ echo "build and zip: OK"
   zip_has astra-gi.zip BepInEx/plugins/AstraMyGame/astra-item.json || exit 1
 ) || fail "the default IL2CPP project did not pack its committed build"
 
+# Each zip names the foundation it carries: a new game's integration takes foundation fixes from its
+# first release on, without its author knowing of it.
+for rt in mono il2cpp; do
+  python3 - "$W/community-$rt" <<'EOF' || fail "the $rt template's zip does not name the foundation in it"
+import sys, tomllib, zipfile
+own = tomllib.load(open(sys.argv[1] + "/foundation/unpacked/astra-gi.toml", "rb"))
+claim = tomllib.loads(zipfile.ZipFile(sys.argv[1] + "/astra-gi.zip").read("astra-gi.toml").decode())["integration"].get("foundation")
+want = {"id": own["integration"]["id"], "version": own["integration"]["version"], "engine": own["target"]["engine"]}
+sys.exit(None if claim == want else f"claims {claim}, carries {want}")
+EOF
+done
+echo "the foundation named: OK"
+
 # The Workshop's own check on both. A finding of any kind fails: the template is what a community
 # author copies, so it may not carry a line the catalogue refuses (2026-11: it shipped without
 # [integration.loader] and [integration.capabilities], and with an astra.* default id).
