@@ -449,8 +449,11 @@ namespace Astra.Sdk
         internal IPathHint Trail;
         /// <summary>Her size beside her authored one.</summary>
         internal float Scale = 1;
-        /// <summary>The part of it the player set in Astra (1 = 100 %).</summary>
-        internal float PlayersSize = 1;
+        /// <summary>...without the part of it the player set: a metre in this game's units.</summary>
+        internal float Unit = 1;
+        /// <summary>Her own metre for her paces, units: her size in this game, the part of it the player set
+        /// by <see cref="GaitLaw.PaceAt"/>.</summary>
+        internal float OwnPace = 1;
         /// <summary>What that makes of her distances (<see cref="Astra.Bridge.RoomLaw"/>); they are in
         /// <see cref="Follow"/> already.</summary>
         internal float Wider = 1;
@@ -462,8 +465,15 @@ namespace Astra.Sdk
         /// built-in character: another one the player wears may be a little taller or shorter.
         /// </summary>
         public float HerHeight { get; internal set; }
+        /// <summary>The player may be somewhere new (<see cref="Astra.Bridge.ArriveLaw.Arrival.NewIfFar"/>), until the
+        /// stock follower has seen whether she is far from them.</summary>
+        internal bool Newcomer;
         /// <summary>The engine knows her rests (<see cref="Astra.Bridge.RestLaw.Cap"/>).</summary>
         internal bool CanRest;
+        /// <summary>...and to wave at a player who is back (<see cref="Astra.Bridge.RestLaw.Back"/>).</summary>
+        internal bool CanWave;
+        /// <summary>The engine's last word on where her stream takes shape (<see cref="Astra.Bridge.GatherLaw"/>).</summary>
+        internal Astra.Bridge.GatherAsk Gather;
 
         /// <summary>The nearest hit along a ray (her player's colliders and triggers skipped).</summary>
         public bool Raycast(Vector3 origin, Vector3 direction, float distance, out RaycastHit hit) =>
@@ -510,7 +520,8 @@ namespace Astra.Sdk
         public bool TrySpotNear(Vector3 feet, Vector3 forward, float distance, out Vector3 spot) =>
             SpotAt(feet, forward, distance, out spot) || (Wider > 1 && SpotAt(feet, forward, distance / Wider, out spot));
 
-        bool SpotAt(Vector3 feet, Vector3 forward, float distance, out Vector3 spot)
+        /// <summary>One distance of <see cref="TrySpotNear"/>; <paramref name="behind"/>: only behind the player.</summary>
+        internal bool SpotAt(Vector3 feet, Vector3 forward, float distance, out Vector3 spot, bool behind = false)
         {
             forward.y = 0;
             forward = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
@@ -518,7 +529,8 @@ namespace Astra.Sdk
             Vector3? uneven = null;
             foreach (float angle in SpotAngles)
             {
-                if (uneven.HasValue && Mathf.Abs(angle) < SpotBehind) break;
+                if (behind && Mathf.Abs(angle) >= SpotBehind) continue;
+                if (uneven.HasValue && !behind && Mathf.Abs(angle) < SpotBehind) break;
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * -forward;
                 var near = feet + dir * distance;
                 if (Raycast(chest, dir, distance, out _)) continue;
@@ -532,6 +544,46 @@ namespace Astra.Sdk
             spot = uneven ?? feet;
             return uneven.HasValue;
         }
+
+        /// <summary>A spot <paramref name="distance"/> from <paramref name="feet"/> on the side <paramref name="toward"/>
+        /// points to, or a little round from it, where she can stand by <see cref="TrySpotNear"/>'s rules: the best by
+        /// <see cref="Astra.Bridge.GatherLaw.Cost"/>. False when there is none on that side.</summary>
+        internal bool TrySpotToward(Vector3 feet, Vector3 toward, float distance, out Vector3 spot)
+        {
+            var chest = feet + Vector3.up * 1.2f;
+            spot = feet;
+            float best = float.MaxValue;
+            foreach (float angle in Astra.Bridge.GatherLaw.Sides)
+            {
+                if (Astra.Bridge.GatherLaw.Cost(angle, true, true) >= best) break; // no better one farther round
+                var dir = Quaternion.AngleAxis(angle, Vector3.up) * toward;
+                if (Raycast(chest, dir, distance + BodyRadius, out _)) continue;
+                if (!GroundBelow(feet + dir * distance + Vector3.up * 1.5f, 3f, out var hit)) continue;
+                float off = Mathf.Abs(hit.point.y - feet.y);
+                if (off >= 1f) continue;
+                float cost = Astra.Bridge.GatherLaw.Cost(angle, FirmAround(hit.point, dir), off <= SpotLevel);
+                if (cost >= best) continue;
+                best = cost;
+                spot = hit.point;
+            }
+            return best < float.MaxValue;
+        }
+
+        /// <summary>Ground on all four sides of a spot, a step from it, no more than she steps up or down.</summary>
+        bool FirmAround(Vector3 at, Vector3 dir)
+        {
+            var across = new Vector3(dir.z, 0, -dir.x);
+            for (int i = 0; i < 4; i++)
+            {
+                var side = (i < 2 ? dir : across) * ((i & 1) == 0 ? EdgeRoom : -EdgeRoom);
+                if (!GroundBelow(at + side + Vector3.up * EdgeStep, 2 * EdgeStep, out _)) return false;
+            }
+            return true;
+        }
+
+        // Her body's half width: the wall behind her spot is at least this far. A step from a spot, and how much lower or
+        // higher the ground may be there (a slope of 50 degrees), for it to be no edge.
+        const float BodyRadius = 0.25f, EdgeRoom = 0.5f, EdgeStep = 0.6f;
 
         // A spot this near the height of the player's feet is level with them; nearer to straight behind the
         // player than this many degrees is behind.

@@ -196,6 +196,9 @@ namespace Astra.Bridge
         /// <c>avatar</c> is no motion — a teleport, a puff, a carrier taken or left, frames she was not sent.
         /// Her springs keep their shape instead of feeling the jump.</summary>
         public bool Cut;
+        /// <summary>Optional: the point she looks at when she looks at the player, and where the engine takes the player
+        /// to be. For a game whose camera is not the player's own eyes; null: the camera.</summary>
+        public Vec3? Look;
     }
 
     /// <summary>
@@ -296,12 +299,19 @@ namespace Astra.Bridge
         /// <see cref="MaxBones"/>th, are left out (more would refuse the whole hello); a name that is no
         /// humanoid bone is the engine's to drop (it warns <c>bone_unknown</c>).</param>
         public static string Hello(string client, string token, string shadow, string game, string foundation, string integration, bool crop,
-            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones)
+            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones) =>
+            Hello(client, token, shadow, game, foundation, integration, crop, parameters, caps, bones, 0, 0);
+
+        /// <summary>...and <c>want</c>: the largest picture this game will ask for, <paramref name="wantWidth"/>
+        /// by <paramref name="wantHeight"/> pixels (either under 1 = not said; past 8192 = 8192).</summary>
+        internal static string Hello(string client, string token, string shadow, string game, string foundation, string integration, bool crop,
+            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones, int wantWidth, int wantHeight)
         {
             var w = Begin("hello").Num("v", ProtocolVersion).Str("client", client ?? "unknown");
             if (!string.IsNullOrEmpty(token)) w.Str("token", token);
             if (!string.IsNullOrEmpty(shadow)) w.Str("shadow", shadow);
             if (crop) w.Bool("crop", true);
+            if (wantWidth > 0 && wantHeight > 0) w.Nums("want", new double[] { Math.Min(wantWidth, 8192), Math.Min(wantHeight, 8192) }, 2);
             if (!string.IsNullOrEmpty(game)) w.Str("game", game);
             if (!string.IsNullOrEmpty(foundation)) w.Str("foundation", foundation);
             if (!string.IsNullOrEmpty(integration)) w.Str("integration", integration);
@@ -378,6 +388,7 @@ namespace Astra.Bridge
             if (p.Vel.HasValue && !p.Vel.Value.IsFinite) return Reject("avatar: a non-finite velocity");
             if (p.Carrier.HasValue && !p.Carrier.Value.IsFinite) return Reject("avatar: a non-finite carrier");
             if (p.Scale != 0 && !(p.Scale >= 0.05 && p.Scale <= 20)) return Reject($"avatar: scale {p.Scale} is outside 0.05..20");
+            if (p.Look.HasValue && !p.Look.Value.IsFinite) return Reject("avatar: a non-finite look");
             if (parameters != null && !parameters.AllFinite()) return Reject("avatar: a non-finite parameter");
             var w = Begin("avatar").Num("id", 0).Vec("pos", p.Pos).Vec("fwd", p.Fwd);
             if (p.Up.HasValue) w.Vec("up", p.Up.Value);
@@ -386,6 +397,7 @@ namespace Astra.Bridge
             if (p.Scale != 0) w.Num("scale", p.Scale);
             if (p.Carrier.HasValue) w.Vec("carrier", p.Carrier.Value);
             if (p.Cut) w.Bool("cut", true);
+            if (p.Look.HasValue) w.Vec("look", p.Look.Value);
             if (parameters != null && parameters.Count > 0) parameters.Write(w, "params");
             return End(w);
         }
@@ -424,9 +436,9 @@ namespace Astra.Bridge
             m != null && m.TryGetValue("inbox", out var v) && v is string s && s.Length > 0 ? s : null;
 
         /// <summary>Her size a hello reply (<c>size</c>) or a <c>{"t":"size","k":…}</c> message names,
-        /// beside the size this game gives her; 1 when absent or no size.</summary>
+        /// beside the size this game gives her, held to the slider's (<see cref="SizeLaw"/>); 1 when absent or no size.</summary>
         public static float SizeOf(Dictionary<string, object> m, string key) =>
-            m != null && m.TryGetValue(key, out var v) && v is double k && k >= 0.05 && k <= 20 ? (float)k : 1f;
+            m != null && m.TryGetValue(key, out var v) && v is double k ? SizeLaw.Said(k) : 1f;
 
         /// <summary>
         /// <c>clip_ready</c>: a move captured from the game, written into the capture inbox the hello

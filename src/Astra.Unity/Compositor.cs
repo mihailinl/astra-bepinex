@@ -126,6 +126,9 @@ namespace Astra.Unity
         /// while she is not): her picture is looked up through the plane there (<see cref="Reprojection"/>).</summary>
         public Vector3? HerCentre { get; set; }
 
+        /// <summary>What carries her now (a ship, a lift; null for none): her stream's own speed leaves it out.</summary>
+        public Transform Carrier { get; set; }
+
         /// <summary>How many times she was drawn into a camera, how many new pictures were taken from
         /// Astra, and how many draws were skipped because the picture held nothing of her (a cropped
         /// frame with no rectangle: she is out of view) — running counts, for the "where is she" line.</summary>
@@ -140,8 +143,14 @@ namespace Astra.Unity
             public long Frames, FramesMax;
             public double Seconds, Degrees, Metres;
             public float SecondsMax, DegreesMax, MetresMax;
+            /// <summary>Draws whose picture ended inside the screen, and by how much of the half screen at most.</summary>
+            public int Short;
+            public double ShortMax;
         }
         AgeTally age;
+
+        /// <summary>There is a picture of her for the main view, new or not.</summary>
+        public bool HasPicture => views.TryGetValue(0, out var v) && v.Have;
 
         /// <summary>The tally since the last call, and start a new one.</summary>
         public AgeTally TakeAge()
@@ -164,6 +173,18 @@ namespace Astra.Unity
             if (seconds > age.SecondsMax) age.SecondsMax = seconds;
             if (degrees > age.DegreesMax) age.DegreesMax = degrees;
             if (metres > age.MetresMax) age.MetresMax = metres;
+        }
+
+        /// <summary>Did the picture just shown reach the edges of the screen, as the shader looks it up
+        /// (<see cref="EdgeLaw"/>); for the <c>[Diagnostics] PictureAge</c> line.</summary>
+        void NoteEdge(in Shot then, Matrix4x4 p, Vec3 r0, Vec3 r1, Vec3 r2)
+        {
+            if (p.m00 == 0 || p.m11 == 0) return;
+            double lacked = EdgeLaw.Reach(r0, r1, r2, (-1 + p.m02) / p.m00, (1 + p.m02) / p.m00, (-1 + p.m12) / p.m11, (1 + p.m12) / p.m11,
+                then.TanX, then.TanY) - 1;
+            if (lacked < 0.002) return;
+            age.Short++;
+            if (lacked > age.ShortMax) age.ShortMax = lacked;
         }
 
         /// <summary>The share of her newest picture that is not fully transparent, sampled every 5 s
@@ -473,6 +494,9 @@ namespace Astra.Unity
                 v = Pull(0);
                 if (v.Have && shots.Find(v.Shown.HostFrame, out then)) return true;
             }
+            // No picture is recent: Astra stood still for a moment. Her last one stays until the next. Asked only
+            // now: a view whose own pictures stopped is shown by the main view's, as long as those go on.
+            if (v.Have && shots.FindLast(v.Shown.HostFrame, out then)) return true;
             Say(!v.Have ? $"no picture of view {view} yet (newest seen: publish number {v.Seen})"
                 : $"the picture of view {view} was drawn for camera {v.Shown.HostFrame}, which is not among the cameras sent");
             then = default;
@@ -858,6 +882,24 @@ namespace Astra.Unity
         /// dot products are taken there).</summary>
         static Vec3 V(Vector3 a) => new Vec3(a.x, a.y, a.z);
 
+        /// <summary>How far what carried her when <paramref name="then"/> was sent has taken the point
+        /// <paramref name="at"/> since, while it carries her still. Asked only when something carried her, and never
+        /// inlined: a game that stripped Quaternion.Inverse would otherwise fail at the first draw of her.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        Vec3 Carried(in Shot then, Vec3 at)
+        {
+            if (then.Carrier == null || Carrier != then.Carrier) return Vec3.Zero;
+            var p = new Vector3((float)at.X, (float)at.Y, (float)at.Z);
+            return V(Carrier.position + Carrier.rotation * Quaternion.Inverse(then.CarrierTurn) * (p - then.CarrierPos) - p);
+        }
+
+        /// <summary>The wire's axes to the game's (<see cref="Wire.Of"/> back), as <see cref="V"/> has them.</summary>
+        static StarPlace InGame(StarPlace s) => new StarPlace
+        {
+            At = new Vec3(s.At.X, s.At.Y, -s.At.Z),
+            Vel = new Vec3(s.Vel.X, s.Vel.Y, -s.Vel.Z),
+        };
+
         /// <summary>Put everything the pass reads for <paramref name="cam"/> in <paramref name="b"/>;
         /// false when there is nothing to show.</summary>
         bool Prepare(Camera cam, bool srp, bool intoTexture, bool depthTest, MaterialPropertyBlock b)
@@ -869,6 +911,9 @@ namespace Astra.Unity
             if (cam.orthographic) return false;
             if (disposed || Ring == null || !Pick(cam, out var v, out var then)) return false;
             // A cropped frame with nothing of her in this view: no draw at all.
+            // Told of an empty one too: she may come into the next.
+            if (isMain(cam))
+                shots.Shown(then, !v.Shown.Cropped || EdgeLaw.AtEdge(v.Shown.CropX, v.Shown.CropY, v.Shown.CropW, v.Shown.CropH, v.Shown.Width, v.Shown.Height));
             if (v.Picture.Empty)
             {
                 Empty++;
@@ -887,14 +932,20 @@ namespace Astra.Unity
             // the world as standing still shook her by the run. A camera turning where it stands keeps
             // the rotation exactly. Where the plane through her is no plane (her centre at the present
             // eye or behind the camera), this frame is not drawn: anything else throws her across.
-            if (!Reprojection.Rows(
-                    new Reprojection.View(V(then.Pos), V(then.Right), V(then.Up), V(then.Fwd)),
-                    then.HasHer ? V(then.Her) : (Vec3?)null,
-                    new Reprojection.View(V(now.Pos), V(right), V(up), V(fwd)),
-                    HerCentre.HasValue ? V(HerCentre.Value) : (Vec3?)null,
-                    out var r0, out var r1, out var r2, out var e))
-                return false;
-            if (isMain(cam)) NoteAge(then, now);
+            // A picture of her stream alone goes by the stream (Reprojection.StarRows), not by her hidden body.
+            var viewThen = new Reprojection.View(V(then.Pos), V(then.Right), V(then.Up), V(then.Fwd));
+            var viewNow = new Reprojection.View(V(now.Pos), V(right), V(up), V(fwd));
+            var herThen = then.HasHer ? V(then.Her) : (Vec3?)null;
+            var herNow = HerCentre.HasValue ? V(HerCentre.Value) : (Vec3?)null;
+            Vec3 r0, r1, r2, e;
+            if ((v.Shown.Flags & FrameRing.FlagNoBody) != 0)
+            {
+                if (v.Shown.HasStar) SayOnce("her stream is moved by its own place and speed");
+                if (!Reprojection.StarRows(viewThen, herThen, viewNow, herNow, v.Shown.HasStar ? InGame(v.Shown.Star) : (StarPlace?)null,
+                        Time.unscaledTime - then.SentAt, v.Shown.HasStar && then.Carrier != null ? Carried(then, InGame(v.Shown.Star).At) : Vec3.Zero, out r0, out r1, out r2, out e))
+                    return false;
+            }
+            else if (!Reprojection.Rows(viewThen, herThen, viewNow, herNow, out r0, out r1, out r2, out e)) return false;
             b.SetVector(IdRot0, new Vector4((float)r0.X, (float)r0.Y, (float)r0.Z, 0));
             b.SetVector(IdRot1, new Vector4((float)r1.X, (float)r1.Y, (float)r1.Z, 0));
             b.SetVector(IdRot2, new Vector4((float)r2.X, (float)r2.Y, (float)r2.Z, 0));
@@ -904,6 +955,12 @@ namespace Astra.Unity
             // the whole matrix turns the game's depth into metres and her metres into depth.
             var p = cam.projectionMatrix;
             b.SetVector(IdProjNow, new Vector4(p.m00, p.m11, p.m02, p.m12));
+            if (isMain(cam))
+            {
+                NoteAge(then, now);
+                // Her stream alone is moved by itself, not by the camera.
+                if ((v.Shown.Flags & FrameRing.FlagNoBody) == 0) NoteEdge(then, p, r0, r1, r2);
+            }
             var g = GL.GetGPUProjectionMatrix(p, false); // the platform's depth range; y is never flipped here
             b.SetMatrix(IdGpuProj, g);
             b.SetMatrix(IdInvGpuProj, g.inverse);

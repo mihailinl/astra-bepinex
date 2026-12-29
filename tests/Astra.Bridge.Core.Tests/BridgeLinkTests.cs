@@ -256,7 +256,7 @@ public class BridgeLinkTests
         for (int i = 0; i < 50 && !warned.Exists(l => l.Contains("'seat'")); i++) await Task.Delay(50);
         http.Stop();
 
-        Assert.Contains("\"caps\":[\"warn\",\"capture\",\"size\"]", hello);
+        Assert.Contains("\"caps\":[\"warn\",\"capture\",\"size\",\"gather\"]", hello);
         Assert.Contains("\"params\":[{\"name\":\"speed\",\"type\":\"float\"},{\"name\":\"airborne\",\"type\":\"bool\"},{\"name\":\"climbing\",\"type\":\"bool\"}]", hello);
         lock (warned)
         {
@@ -306,7 +306,7 @@ public class BridgeLinkTests
             Assert.Equal(2, hellos.Count);
             Assert.Contains("\"params\":", hellos[0]);
             Assert.DoesNotContain("\"params\":", hellos[1]);
-            Assert.Contains("\"caps\":[\"warn\",\"capture\",\"size\"]", hellos[1]);
+            Assert.Contains("\"caps\":[\"warn\",\"capture\",\"size\",\"gather\"]", hellos[1]);
         }
     }
 
@@ -402,6 +402,54 @@ public class BridgeLinkTests
             Assert.Equal(size, link.HerSize);
             next.Release();
         }
+        http.Stop();
+    }
+
+    /// <summary>Where her stream takes shape: the engine's last word, a broken one ignored, none once the link is gone.</summary>
+    [Fact]
+    public async Task where_her_stream_gathers_is_the_engines_last_word_on_this_connection()
+    {
+        int port = FreePort();
+        var http = new HttpListener();
+        http.Prefixes.Add($"http://127.0.0.1:{port}/");
+        http.Start();
+        var next = new SemaphoreSlim(0);
+        var served = Task.Run(async () =>
+        {
+            var ws = (await (await http.GetContextAsync()).AcceptWebSocketAsync(null)).WebSocket;
+            await Receive(ws);
+            await Send(ws, "{\"t\":\"hello\",\"v\":1,\"engine\":\"e\",\"ver\":\"0\",\"shm\":\"x\",\"maxW\":8,\"maxH\":8,\"caps\":[\"gather\"]}");
+            await Send(ws, "{\"t\":\"gather\",\"pos\":[1,2,3]}");
+            await next.WaitAsync(5000);
+            await Send(ws, "{\"t\":\"gather\",\"pos\":null}");
+            await next.WaitAsync(5000);
+            await Send(ws, "{\"t\":\"gather\",\"pos\":[4,5,6]}");
+            await Send(ws, "{\"t\":\"gather\",\"pos\":[4]}");
+            await next.WaitAsync(5000);
+            ws.Abort();
+        });
+
+        using var link = new BridgeLink("test", port, retryMs: 2000);
+        async Task Until(Func<bool> so)
+        {
+            for (int i = 0; i < 100 && !so(); i++)
+            {
+                link.MarkWanted();
+                await Task.Delay(50);
+            }
+            Assert.True(so());
+        }
+        Assert.Null(link.Gather);
+        link.Start();
+        await Until(() => link.Gather?.At?.X == 1f);
+        next.Release();
+        await Until(() => link.Gather != null && link.Gather.At == null);
+        next.Release();
+        await Until(() => link.Gather?.At?.X == 4f);
+        await Task.Delay(100);
+        Assert.Equal(6f, link.Gather.At.Value.Z);
+        next.Release();
+        await Until(() => link.Gather == null);
         http.Stop();
     }
 

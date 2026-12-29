@@ -61,10 +61,12 @@ namespace Astra.Bridge
         /// (<c>hello.caps</c>): the engine's <c>warn</c> messages, logged through <see cref="Warn"/>; and
         /// its <c>capture</c> messages — the capture switch flipped while the game runs
         /// (<see cref="CaptureInbox"/>); and her size as the player set it (<see cref="HerSize"/>), which
-        /// this side then multiplies in and the engine does not.</summary>
-        static readonly string[] OurCaps = { "warn", "capture", "size" };
+        /// this side then multiplies in and the engine does not; and where her stream takes shape
+        /// (<see cref="Gather"/>).</summary>
+        static readonly string[] OurCaps = { "warn", "capture", "size", GatherLaw.Cap };
 
         volatile float herSize = 1;
+        volatile GatherAsk gather;
 
         /// <summary>The capture inbox now, as the engine names it: the hello reply's, then each
         /// <c>capture</c> message's (only from an engine whose reply lists <c>capture-live</c>).</summary>
@@ -160,6 +162,13 @@ namespace Astra.Bridge
         /// A frame's section is read against <see cref="HelloReply.BonesRev"/>.</summary>
         public Func<IList<string>> Bones { get; set; }
 
+        /// <summary>The largest picture this game will ask for (<c>hello.want</c>), 0 = not said: the engine then
+        /// publishes at most 1920×1080. What it gave is <see cref="HelloReply.MaxWidth"/>.</summary>
+        public int WantWidth { get; set; }
+
+        /// <summary>...and its height.</summary>
+        public int WantHeight { get; set; }
+
         /// <summary>Bumped on every engine hello: a new session — map the ring again.</summary>
         public int Session => Volatile.Read(ref session);
 
@@ -179,6 +188,9 @@ namespace Astra.Bridge
         /// gives her; 1 = as the game has it. The hello reply's <c>size</c>, then each <c>size</c>
         /// message's; kept while not connected, so a dropped link never resizes her.</summary>
         public float HerSize => herSize;
+
+        /// <summary>The engine's last word on where her stream takes shape; null = none on this connection.</summary>
+        internal GatherAsk Gather => gather;
 
         /// <summary>Does the connected engine tell this game when the player flips the capture switch
         /// (<c>capture-live</c>)? Without it the switch takes effect from the game's next connection.</summary>
@@ -255,7 +267,8 @@ namespace Astra.Bridge
                     // older engine ignores it): like the shadow word, never to one that said otherwise.
                     var declared = Supports("hello.params") ? Params?.Invoke() : null;
                     var bones = Supports("bones") ? Bones?.Invoke() : null;
-                    if (!socket.SendText(Messages.Hello(client, token, EffectiveShadow(), Game, Foundation, Integration, Crop, declared, OurCaps, bones)))
+                    if (!socket.SendText(Messages.Hello(client, token, EffectiveShadow(), Game, Foundation, Integration, Crop, declared, OurCaps, bones,
+                            Supports("want") ? WantWidth : 0, Supports("want") ? WantHeight : 0)))
                         throw new IOException("closed before hello");
                     State($"connected to Astra on {host}:{port}");
                     while (true)
@@ -286,6 +299,7 @@ namespace Astra.Bridge
                 {
                     ready = false;
                     ws = null;
+                    gather = null;
                     socket?.Dispose();
                     if (answered)
                     {
@@ -349,6 +363,11 @@ namespace Astra.Bridge
             if ((t as string) == "size")
             {
                 herSize = Messages.SizeOf(m, "k");
+                return;
+            }
+            if ((t as string) == GatherLaw.Cap)
+            {
+                gather = GatherAsk.From(JsonReader.ReadValue(text), Environment.TickCount) ?? gather;
                 return;
             }
             if ((t as string) == "warn")

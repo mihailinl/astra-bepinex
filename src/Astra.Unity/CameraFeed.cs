@@ -10,6 +10,9 @@ namespace Astra.Unity
     static class Wire
     {
         public static Vec3 Of(Vector3 v) => new Vec3(v.x, v.y, -v.z);
+
+        /// <summary>...and back: a point the engine names, in Unity's world.</summary>
+        public static Vector3 Back(Vec3 v) => new Vector3((float)v.X, (float)v.Y, (float)-v.Z);
     }
 
     /// <summary>
@@ -46,7 +49,8 @@ namespace Astra.Unity
         public long Id;
         public Vector3 Pos;
         public Vector3 Right, Up, Fwd;
-        /// <summary>tan of the half field of view, horizontally and vertically.</summary>
+        /// <summary>tan of the half field of view it was SENT with, horizontally and vertically: wider than the
+        /// game's own (<see cref="EdgeLaw"/>).</summary>
         public float TanX, TanY;
         /// <summary>When it was sent (unscaled time): how old a picture drawn for it is when shown.</summary>
         public float SentAt;
@@ -54,6 +58,10 @@ namespace Astra.Unity
         /// as the camera moved relative to HER (<c>Reprojection.Rows</c>), and she may run with it.</summary>
         public Vector3 Her;
         public bool HasHer;
+        /// <summary>What carried her then (a ship, a lift; null for none), and where it stood.</summary>
+        public Transform Carrier;
+        public Vector3 CarrierPos;
+        public Quaternion CarrierTurn;
         /// <summary>Sent for her card in a 2D game (<see cref="WorldCard"/>), not for a camera of the game's.</summary>
         public bool Card;
     }
@@ -64,17 +72,56 @@ namespace Astra.Unity
     /// </summary>
     sealed class CameraFeed
     {
-        /// <summary>Every camera sent in the last second (unscaled time), up to 1024 of them: a picture
+        /// <summary>Every camera sent in the last second (unscaled time), up to 4096 of them: a picture
         /// comes back about one engine frame plus a GPU readback later, whatever the game's frame rate.
         /// Held by AGE: the last 64 cameras were less than 0.2 s at several hundred FPS, and every
         /// picture then came back for a camera already forgotten (see <see cref="RecentById{T}"/>).</summary>
-        readonly RecentById<Shot> history = new RecentById<Shot>(1024, 1.0);
+        readonly RecentById<Shot> history = new RecentById<Shot>(4096, 1.0);
         long next;
 
         /// <summary>The newest cameras are found however old they are: a game frozen for more than a
         /// second (loading a world) sends none meanwhile, and the picture that comes back after it is
         /// still drawn for one of them — by age alone she was gone until the game ran again.</summary>
         const int NewestFoundAtAnyAge = 8;
+
+        /// <summary>How long the last picture goes on being shown while no newer one comes, s. An engine that
+        /// stands still for a moment (a loaded processor) leaves her standing in her last pose; by the second
+        /// above she was gone from the game until its next picture. She stands still meanwhile (<see cref="StillLaw"/>).</summary>
+        const double LastPictureFor = StillLaw.For;
+
+        /// <summary>The largest picture the engine publishes (0 while there is no ring), and the margin past the
+        /// screen's edge to ask it for (<see cref="EdgeLaw.Margin"/>).</summary>
+        public int RingWidth, RingHeight;
+        public float Margin;
+
+        /// <summary>The lens the main camera's movement asks for, over the game's own (<see cref="EdgeLaw.Needed"/>).</summary>
+        double needed = 1;
+        float neededAt;
+
+        /// <summary>The camera of the picture the main view was last shown, and whether she may be cut in it.</summary>
+        Shot shown;
+        bool atEdge;
+
+        /// <summary>The main view was just shown the picture drawn for <paramref name="then"/>;
+        /// <paramref name="edge"/>: she is at its side, or not in it (<see cref="EdgeLaw.AtEdge"/>).</summary>
+        public void Shown(in Shot then, bool edge)
+        {
+            shown = then;
+            atEdge = edge;
+        }
+
+        /// <summary>How far that picture would reach under the main camera as it is now, in halves of its own lens.</summary>
+        double Reach(in CameraPose now, Matrix4x4 p, Vector3? her, double tanX, double tanY)
+        {
+            // Well inside the picture there is nothing of her to cut, and she stays as sharp as she was.
+            if (!atEdge || shown.Id == 0 || Time.unscaledTime - shown.SentAt > 0.25f) return 1;
+            if (!Reprojection.Rows(new Reprojection.View(V(shown.Pos), V(shown.Right), V(shown.Up), V(shown.Fwd)), shown.HasHer ? V(shown.Her) : (Vec3?)null,
+                    new Reprojection.View(V(now.Pos), V(now.Right), V(now.Up), V(now.Fwd)), her.HasValue ? V(her.Value) : (Vec3?)null,
+                    out var r0, out var r1, out var r2, out _)) return 1;
+            return EdgeLaw.Reach(r0, r1, r2, (-1 + p.m02) / p.m00, (1 + p.m02) / p.m00, (-1 + p.m12) / p.m11, (1 + p.m12) / p.m11, tanX, tanY);
+        }
+
+        static Vec3 V(Vector3 a) => new Vec3(a.x, a.y, a.z);
 
         /// <summary>Why the last <see cref="Message"/> refused its camera, as a line for the log; null
         /// when it built a message, or when the protocol's builder refused it instead (then
@@ -85,8 +132,8 @@ namespace Astra.Unity
         /// now (null if it cannot be sent, and <see cref="Refusal"/> says why). Its field of view and
         /// aspect are read off the camera's PROJECTION, which a game may set explicitly (a mirror's
         /// camera borrows the player camera's). <paramref name="her"/> is the middle of her body now,
-        /// kept with the camera (null while she is not placed).</summary>
-        public string Message(Camera cam, int maxHeight, int view = 0, Vector3? her = null)
+        /// kept with the camera (null while she is not placed), as is <paramref name="carrier"/>.</summary>
+        public string Message(Camera cam, int maxHeight, int view = 0, Vector3? her = null, Transform carrier = null)
         {
             Refusal = null;
             var pose = CameraPose.Of(cam);
@@ -104,10 +151,16 @@ namespace Astra.Unity
                 Refusal = Refuse(cam, lensless: true);
                 return null;
             }
-            float tanY = 1f / Mathf.Abs(p.m11), tanX = 1f / Mathf.Abs(p.m00);
-            float aspect = tanX / tanY;
+            double tanY = 1.0 / Mathf.Abs(p.m11), tanX = 1.0 / Mathf.Abs(p.m00);
+            double aspect = tanX / tanY;
             int h = Math.Max(16, Math.Min(cam.pixelHeight, maxHeight));
             int w = Math.Max(16, (int)Math.Round(h * aspect));
+            if (view == 0)
+            {
+                needed = Margin > 0 ? EdgeLaw.Needed(needed, Reach(pose, p, her, tanX, tanY), Time.unscaledTime - neededAt) : 1;
+                neededAt = Time.unscaledTime;
+            }
+            EdgeLaw.Widen(ref tanX, ref tanY, ref w, ref h, RingWidth, RingHeight, Margin, view == 0 ? needed : 1);
             var shot = new Shot
             {
                 Id = ++next,
@@ -115,12 +168,18 @@ namespace Astra.Unity
                 Right = pose.Right,
                 Up = pose.Up,
                 Fwd = pose.Fwd,
-                TanX = tanX,
-                TanY = tanY,
+                TanX = (float)tanX,
+                TanY = (float)tanY,
                 SentAt = Time.unscaledTime,
                 Her = her ?? default,
                 HasHer = her.HasValue,
             };
+            if (carrier != null)
+            {
+                shot.Carrier = carrier;
+                shot.CarrierPos = carrier.position;
+                shot.CarrierTurn = carrier.rotation;
+            }
             double fovY = 2 * Math.Atan(tanY) * (180 / Math.PI);
             string json = Messages.Cam(shot.Id, Wire.Of(shot.Pos), Wire.Of(shot.Fwd), Wire.Of(shot.Up), fovY, w, h, null, view);
             if (json != null) history.Put(shot.Id, Time.unscaledTime, shot);
@@ -167,5 +226,8 @@ namespace Astra.Unity
         public bool Find(long id, out Shot shot) =>
             history.Find(id, Time.unscaledTime, out shot)
             || (id > next - NewestFoundAtAnyAge && id <= next && history.FindHeld(id, out shot));
+
+        /// <summary>The camera of the last picture there is, up to <see cref="LastPictureFor"/> old.</summary>
+        public bool FindLast(long id, out Shot shot) => history.FindWithin(id, Time.unscaledTime, LastPictureFor, out shot);
     }
 }

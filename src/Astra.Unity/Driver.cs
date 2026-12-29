@@ -79,6 +79,8 @@ namespace Astra.Unity
         /// and the player's own beside it (<see cref="BridgeLink.HerSize"/>), eased.</summary>
         float gameScale = 1, playersSize = 1;
         readonly HurryLaw hurry = new HurryLaw();
+        /// <summary>The player's head, where the camera is not their eyes.</summary>
+        readonly EyesLaw eyes = new EyesLaw();
         // Her size from the player's height (MatchPlayerHeight): the size in force, a new one waiting
         // to prove itself steady, and since when.
         float matched = -1, pending, pendingSince;
@@ -226,12 +228,7 @@ namespace Astra.Unity
                 // Shown again after a hide (the link was held): only pictures drawn from now on. The
                 // newest one in the ring was drawn before the hide (or for a cue while she was hidden),
                 // so it would show her for a frame where she stood then.
-                if (shown && !wasShown && ring != null)
-                {
-                    compositor?.Reset(ring.Counter);
-                    shadow?.Reset(ring.Counter);
-                    card.Reset(ring.Counter);
-                }
+                if (shown && !wasShown) ForgetPictures();
                 wasShown = shown;
                 if (compositor != null) compositor.Show = shown && !flat;
                 // Shown again by the toggle key: she is placed anew, near the player (the follower's
@@ -286,6 +283,7 @@ namespace Astra.Unity
             HoldDepth(compositor != null && compositor.Show ? main : null);
             // Where her picture is looked up from: the middle of her body, along her own up, from the
             // point her placement names (her feet, or a bone such as her hips: AnchorHeight).
+            if (compositor != null) compositor.Carrier = her.Placed ? Live(her.Carrier) : null;
             if (compositor != null)
                 compositor.HerCentre = her.Placed
                     ? her.Position + (her.Up ?? Vector3.up) * (HerHeight * scale * (float)(0.5 - AnchorHeight.Of(her.Anchor)))
@@ -322,6 +320,9 @@ namespace Astra.Unity
                     // Only her rectangle of each picture (flag 128), where this game can copy between
                     // textures on the GPU — a few hundred KB a frame on the main thread, not ~16 MB.
                     link.Crop = Picture.CanTakeCropped;
+                    // A ring that holds the margin past the screen's edge too (EdgeLaw).
+                    link.WantWidth = settings.EdgeMargin.Value > 0 ? EdgeLaw.Want(EdgeLaw.PlainWidth, settings.EdgeMargin.Value) : 0;
+                    link.WantHeight = settings.EdgeMargin.Value > 0 ? EdgeLaw.Want(EdgeLaw.PlainHeight, settings.EdgeMargin.Value) : 0;
                     link.Foundation = AstraSdk.Version;
                     // What it sends, for Astra to show the player, asked at EVERY hello (a reconnect
                     // says the list as it is then): only with an integration (the engine keeps the
@@ -346,10 +347,19 @@ namespace Astra.Unity
             }
         }
 
+        readonly StillLaw still = new StillLaw();
+
         /// <summary>One frame: locate the player, let the integration set facts, let the brain place her.</summary>
         void RunFrame(Camera cam)
         {
             var d = integration?.Defaults;
+            // Not placed yet: she comes in at the size the player set, and her distances are that size's from the
+            // first frame. The engine named it in its hello, before there was anything to show.
+            if (!her.Placed)
+            {
+                playersSize = link?.HerSize ?? 1;
+                scale = SizeLaw.Of(gameScale, playersSize);
+            }
             bool playerSetLayers = settings.GroundLayers.Value != (string)settings.GroundLayers.DefaultValue;
             if (!playerSetLayers && d?.GroundMask != null)
             {
@@ -403,14 +413,18 @@ namespace Astra.Unity
                     () => defaultPlayer.Pick(cam, configured, mask, frame.Player, warn))
                 : defaultPlayer.Pick(cam, configured, mask, frame.Player, warn);
             IgnorePlayer(frame.Player?.Root);
+            StepArrival();
             StepFlat();
             // The way you went, for the follower where the integration gives none.
             if (!flat) trail.Step(frame);
             frame.Trail = trail;
             frame.Scale = scale;
-            frame.PlayersSize = playersSize;
+            frame.Unit = gameScale;
+            frame.OwnPace = gameScale * GaitLaw.PaceAt(playersSize);
             frame.HerHeight = HerHeight * scale;
             frame.CanRest = link != null && link.Names(RestLaw.Cap);
+            frame.CanWave = link != null && link.Names(RestLaw.Back);
+            frame.Gather = link?.Gather;
 
             if (integration != null)
             {
@@ -433,7 +447,10 @@ namespace Astra.Unity
                     frame.Follow.FollowStart, frame.Follow.TeleportDistance, frame.DeltaTime);
             GaitLaw.Top = GaitLaw.TopFor(ownRun / GaitLaw.RunTop, frame.Follow.MaxSpeed);
             var brain = integration?.Brain;
-            if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) (flat ? (IBrain)flatFollow : follow).Step(frame);
+            // Astra stands still: so does she, on what carries her, whoever walks her.
+            if (still.Step(!flat && wasShown && her.Placed && compositor != null && compositor.HasPicture, compositor?.Pictures ?? 0, Time.unscaledDeltaTime))
+                her.Position += frame.Carried;
+            else if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) (flat ? (IBrain)flatFollow : follow).Step(frame);
             if (!Finite(her.Position) || !Finite(her.Facing) || (her.Up.HasValue && !Finite(her.Up.Value)))
             {
                 // Only reachable from the foundation's own follower now (an integration's NaN is
@@ -449,6 +466,10 @@ namespace Astra.Unity
                 goodPosition = her.Position;
                 goodFacing = her.Facing;
             }
+
+            // Not here (another level, no room yet): her last picture goes with her. Every frame of it: one the
+            // engine was still drawing when she went comes after, and would stand there until she is back.
+            if (!her.Placed) ForgetPictures();
 
             // Her motion, measured — her OWN: on a carrier, from where it took her (a ship that lands made her
             // run on the spot when it was measured in the world: Lethal Company). A jump of metres
@@ -481,11 +502,11 @@ namespace Astra.Unity
             gameScale = Size(d, dt);
             // The player's slider: she grows under it while they look, and is simply that size when they do not.
             float set = link?.HerSize ?? 1;
-            playersSize = wasShown ? Mathf.MoveTowards(playersSize, set, Mathf.Max(playersSize, set) * 1.5f * dt) : set;
-            scale = Mathf.Clamp(gameScale * playersSize, 0.05f, 20f);
+            playersSize = wasShown ? SizeLaw.Toward(playersSize, set, 1.5f, dt) : set;
+            scale = SizeLaw.Of(gameScale, playersSize);
         }
 
-        static float Across(Vector3 v) => new Vector2(v.x, v.z).magnitude;
+        static float Across(Vector3 v) => (float)Math.Sqrt(v.x * v.x + v.z * v.z);
 
         /// <summary>A carrier that still exists (a destroyed one is none).</summary>
         static Transform Live(Transform t) => t != null ? t : null;
@@ -505,7 +526,7 @@ namespace Astra.Unity
         /// </summary>
         float Size(IntegrationDefaults d, float dt)
         {
-            float fixedScale = Settings.Pick(settings.Scale, d?.Scale);
+            float fixedScale = SizeLaw.Configured(Settings.Pick(settings.Scale, d?.Scale));
             bool playerSetScale = settings.Scale.Value != (float)settings.Scale.DefaultValue;
             // A 2D game's units are any size: there she is sized to the player unless told otherwise.
             float? match = d?.MatchPlayerHeight ?? (flat && d?.Scale == null ? 1f : (float?)null);
@@ -533,7 +554,7 @@ namespace Astra.Unity
                     }
                     height = FlatLook.Beside(height, view);
                 }
-                float share = byPicture ? match.Value * settings.Scale.Value / card.Tall : match.Value;
+                float share = byPicture ? match.Value * SizeLaw.Configured(settings.Scale.Value) / card.Tall : match.Value;
                 float wanted = Mathf.Clamp(height * share / HerHeight, 0.05f, 20f);
                 if (matched < 0)
                 {
@@ -554,7 +575,7 @@ namespace Astra.Unity
                 }
             }
             if (matched < 0) return fixedScale;
-            return Mathf.MoveTowards(gameScale, matched, Mathf.Max(gameScale, matched) * 0.5f * dt);
+            return SizeLaw.Toward(gameScale, matched, 0.5f, dt);
         }
 
         /// <summary>Take up the integration registered most recently (and say so) — unless it is the
@@ -635,11 +656,40 @@ namespace Astra.Unity
                     ignore.Add(c.GetInstanceID());
         }
 
+        /// <summary>Only pictures drawn from now on show her.</summary>
+        void ForgetPictures()
+        {
+            if (ring == null) return;
+            compositor?.Reset(ring.Counter);
+            shadow?.Reset(ring.Counter);
+            card.Reset(ring.Counter);
+        }
+
+        // An empty object of the scene the player was last in: gone with it. (Not the scene's own handle: its type
+        // is another one in newer Unity, and a level begun again has the same name.)
+        GameObject sceneMark;
+        float playerSeenAt = float.NegativeInfinity;
+
+        /// <summary>Another level, or the same one begun again (<see cref="ArriveLaw.Of"/>): she comes anew.</summary>
+        void StepArrival()
+        {
+            if (frame.Player == null) return;
+            float now = Time.unscaledTime, gone = now - playerSeenAt;
+            playerSeenAt = now;
+            bool newScene = sceneMark == null;
+            if (newScene) sceneMark = new GameObject("Astra (scene)") { hideFlags = HideFlags.HideInHierarchy };
+            var arrival = ArriveLaw.Of(newScene, gone);
+            if (arrival == ArriveLaw.Arrival.Same) return;
+            if (arrival == ArriveLaw.Arrival.New) her.Placed = false;
+            frame.Newcomer = her.Placed;
+        }
+
         void OpenRing()
         {
             ringSession = link.Session;
             ring?.Dispose();
             ring = null;
+            shots.RingWidth = shots.RingHeight = 0;
             if (compositor != null) compositor.Ring = null;
             compositor?.Reset();
             shadow?.Reset(0);
@@ -650,6 +700,8 @@ namespace Astra.Unity
             {
                 ring = FrameRing.Open(link.Hello.Shm, settings.RingPath.Value);
                 if (compositor != null) compositor.Ring = ring;
+                shots.RingWidth = ring.MaxWidth;
+                shots.RingHeight = ring.MaxHeight;
                 // Only frames this session publishes; the ones still in the ring are the last engine's.
                 compositor?.Reset(ring.Counter);
                 BonesSession(); // the bones list and revision this session's frames carry
