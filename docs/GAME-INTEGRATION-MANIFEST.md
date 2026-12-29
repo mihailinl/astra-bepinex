@@ -191,6 +191,10 @@ says that another mod loader is installed there.
   4's command line overrides its ini.
 - The foundation (`BepInEx/plugins/Astra/`) is bundled in every integration's zip. One game has
   one profile, so two copies never meet.
+- `[integration.foundation]` (`id`, `version`, `engine`) names that copy. An Astra that reads it may
+  put a newer release of the foundation, of the same major version, in the copy's place in the
+  profile, for Astra's own integrations only; an older Astra reads past the table. Do not write it
+  by hand: the template's `tools/make-astra-gi.sh` takes it from the foundation it packs.
 - The IL2CPP flavour (BepInEx 6) also needs `--doorstop-clr-corlib-dir` and
   `--doorstop-clr-runtime-coreclr-path` pointing into the profile.
 
