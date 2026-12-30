@@ -19,6 +19,8 @@ static class Program
         public readonly List<float[]> Goes = new List<float[]>(), Walls = new List<float[]>();
     }
 
+    static bool core;
+
     static int Main(string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -33,10 +35,13 @@ static class Program
             (w[0] == "go" ? routes[^1].Goes : routes[^1].Walls).Add(n);
         }
         int seeds = args.Length > 2 ? int.Parse(args[2]) : 10;
+        core = args.Length > 3 && args[3] == "core";
+        if (args.Length > 4) CoreBrain.Most = int.Parse(args[4]);
         using var to = new StreamWriter(args[1]) { NewLine = "\n" };
         for (int r = 0; r < routes.Count; r++)
             for (int seed = 1; seed <= seeds; seed++)
                 Walk(routes[r], r, seed, to);
+        if (core) Console.WriteLine($"asked {CoreBrain.Asked}, in {CoreBrain.Rounds} rounds, {CoreBrain.MostAsked} at most in a frame");
         return 0;
     }
 
@@ -58,6 +63,7 @@ static class Program
         };
         f.HoldImpl = brain.Hold;
         f.HaltImpl = brain.Halt;
+        using var shared = core ? new CoreBrain((uint)seed * 2654435761u) : null;
         var feet = Vector3.zero;
         var forward = Vector3.forward;
         int puts = 0, frame = 0;
@@ -72,7 +78,8 @@ static class Program
             Time.frameCount++;
             Time.unscaledTime = Time.time += dt;
             trail.Step(f);
-            brain.Step(f);
+            if (core) shared.Step(f);
+            else brain.Step(f);
             foreach (string cue in cues.Pending)
                 if (t > 0 && cue.Contains("teleport_in")) puts++;
             cues.Pending.Clear();
