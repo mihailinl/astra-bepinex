@@ -147,6 +147,12 @@ namespace Astra.Unity
                 frame.HoldImpl = follow.Hold;
                 frame.HaltImpl = follow.Halt;
                 follow.Note = m => log.LogInfo("follow: " + m);
+                string profile = ProfileDir();
+                if (profile != null && SharedWalk.Load(System.IO.Path.Combine(profile, "BepInEx", "plugins", "Astra"), m => log.LogWarning(m)))
+                {
+                    if (settings.WalksShared()) follow.Shared = new SharedWalk();
+                    log.LogInfo("the walk every game shares is here" + (follow.Shared == null ? ", switched off" : ": she walks by it"));
+                }
                 if (!string.IsNullOrEmpty(settings.Toggle.Value))
                 {
                     try { toggle = (KeyCode)Enum.Parse(typeof(KeyCode), settings.Toggle.Value.Trim(), true); }
@@ -837,6 +843,7 @@ namespace Astra.Unity
             catch (Exception) { /* closing anyway */ }
             try { CloseLink(); }
             catch (Exception) { /* closing anyway */ }
+            follow.Shared?.Dispose();
             Compat.UnhookAll();
             depth.ReleaseAll();
             StopCapture();

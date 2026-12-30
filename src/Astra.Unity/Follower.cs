@@ -108,6 +108,8 @@ namespace Astra.Unity
         internal bool Verbose;
         internal System.Action<string> Note;
         float statusIn, failNoteIn;
+        /// <summary>The walk every game shares, where its library lies beside the foundation; null: this one's own.</summary>
+        internal SharedWalk Shared;
 
         // Idle: how long until she roams; how long she keeps looking where she looked.
         float idleLeft = 3f, lookAroundLeft;
@@ -160,6 +162,13 @@ namespace Astra.Unity
 
         public void Step(FrameContext f)
         {
+            if (Shared != null && Shares(f))
+            {
+                GetUp();
+                if (mode != Mode.Idle) BeginIdle(lookAround: false);
+                Shared.Step(f, Verbose ? Note : null);
+                return;
+            }
             // Without the integration's own path hint, the way you went (TrailHint) — not for a stroll: that ends at
             // what is in its way, as ever.
             var given = f.Paths;
@@ -174,6 +183,13 @@ namespace Astra.Unity
                 f.Paths = given;
             }
         }
+
+        /// <summary>A frame the shared walk has: she is in the world and settled there, on ground that does not carry her,
+        /// and no stream of hers is on its way.</summary>
+        bool Shares(FrameContext f) =>
+            f.DeltaTime > 0 && f.Player != null && f.Her.Placed && !f.Newcomer && f.Her.Carrier == null
+            && vanishLeft <= 0 && doneLeft <= 0 && !gathering
+            && (f.Gather?.At == null || unchecked(System.Environment.TickCount - f.Gather.CameMs) > GatherLaw.AnswerWithinMs);
 
         void Go(FrameContext f)
         {
@@ -1175,7 +1191,7 @@ namespace Astra.Unity
         /// walks: looked for every <see cref="PathEvery"/> m, never more than her step up above or her step down
         /// below the ground before it — under her foot as <paramref name="feet"/> will stand on it, so a crack
         /// between basalt columns is no drop (a thin ray falls into it).</summary>
-        static bool WalkableTo(FrameContext f, Footing feet, Vector3 from, Vector3 to)
+        internal static bool WalkableTo(FrameContext f, Footing feet, Vector3 from, Vector3 to)
         {
             var flat = new Vector3(to.x - from.x, 0, to.z - from.z);
             int steps = Mathf.CeilToInt(flat.magnitude / PathEvery);
