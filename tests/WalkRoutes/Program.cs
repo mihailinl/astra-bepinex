@@ -44,12 +44,34 @@ static class Program
         if (args.Length > 4) SharedWalk.Most = int.Parse(args[4]);
         // Windows: from its own folder, as in a game's profile.
         if (core && args.Length > 5 && !SharedWalk.Load(args[5], Console.WriteLine)) return 1;
+        if (!WatchSees()) return 1;
         using var to = new StreamWriter(args[1]) { NewLine = "\n" };
         for (int r = 0; r < routes.Count; r++)
             for (int seed = 1; seed <= seeds; seed++)
                 Walk(routes[r], r, seed, to);
+        Console.WriteLine($"{through} steps through a wall");
         if (core || mod) Console.WriteLine($"asked {asked}, in {rounds} rounds, {most} at most in a frame" + (mod ? $"; given back, her pace jumped by {jolt:0.00} units/s at most" : ""));
         return 0;
+    }
+
+    static long through;
+
+    /// <summary>The diagnostics' own check: a step into a wall is seen, one along it and a jump over it are not.</summary>
+    static bool WatchSees()
+    {
+        World.Clear();
+        World.Box(-5, 1, 5, 1.2f, 3);
+        int Seen(Vector3 from, Vector3 to)
+        {
+            var watch = new WallWatch();
+            var f = new FrameContext(new Her { Position = to, Placed = true }, new ParamSet(), new Cues()) { DeltaTime = 1 / 60f, GroundMask = -1, Ignore = new HashSet<int>() };
+            watch.Step(f, from, null);
+            return watch.Through;
+        }
+        bool sees = Seen(new Vector3(0, 0, 0.98f), new Vector3(0, 0, 1.02f)) == 1 && Seen(new Vector3(0, 0, 0.9f), new Vector3(0.04f, 0, 0.9f)) == 0
+            && Seen(Vector3.zero, new Vector3(0, 0, 3)) == 0;
+        if (!sees) Console.WriteLine("the watch over walls does not see them");
+        return sees;
     }
 
     static void Walk(Route route, int r, int seed, StreamWriter to)
@@ -73,6 +95,7 @@ static class Program
         using var shared = core ? new SharedWalk((uint)seed * 2654435761u) : null;
         brain.Shared = shared;
         var had = new Gait();
+        var watch = new WallWatch();
         int modFrame = 0;
         var feet = Vector3.zero;
         var forward = Vector3.forward;
@@ -101,6 +124,8 @@ static class Program
                 f.Her.Position += had.Walk(f.Her.Position, feet, 2f, dt, stopThere: false);
                 f.Her.Facing = had.Direction;
             }
+            if (t > 0) watch.Step(f, was, null);
+            f.Her.cut = false;
             var now = (f.Her.Position - was) / dt;
             now.y = 0;
             f.Her.stride.Record(Time.frameCount, Time.realtimeSinceStartup, now.x * dt, now.z * dt, dt, now.magnitude > 20, f.Her.Airborne);
@@ -118,6 +143,7 @@ static class Program
                 Step(new Vector3(go[2], 0, go[1]));
                 if (frame++ % 3 == 0) to.WriteLine($"{r} {seed} {t:0.000} {feet.z:0.000} {feet.x:0.000} {f.Her.Position.z:0.000} {f.Her.Position.x:0.000} {puts}");
             }
+        through += watch.Through;
         if (shared == null) return;
         asked += shared.Asked;
         rounds += shared.Rounds;

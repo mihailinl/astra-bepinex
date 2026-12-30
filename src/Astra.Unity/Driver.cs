@@ -54,6 +54,7 @@ namespace Astra.Unity
         // IntPtr constructor, which would skip a parameterless one.
         readonly FrameContext frame = new FrameContext(new Her(), new ParamSet(), new Cues());
         readonly FollowBrain follow = new FollowBrain();
+        readonly WallWatch walls = new WallWatch();
         readonly FlatFollower flatFollow = new FlatFollower(); // Driver.Flat.cs
         readonly TrailHint trail = new TrailHint();
         readonly DefaultPlayer defaultPlayer = new DefaultPlayer();
@@ -453,10 +454,13 @@ namespace Astra.Unity
                     frame.Follow.FollowStart, frame.Follow.TeleportDistance, frame.DeltaTime);
             GaitLaw.Top = GaitLaw.TopFor(ownRun / GaitLaw.RunTop, frame.Follow.MaxSpeed);
             var brain = integration?.Brain;
+            var stood = her.Position;
             // Astra stands still: so does she, on what carries her, whoever walks her.
             if (still.Step(!flat && wasShown && her.Placed && compositor != null && compositor.HasPicture, compositor?.Pictures ?? 0, Time.unscaledDeltaTime))
                 her.Position += frame.Carried;
             else if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) (flat ? (IBrain)flatFollow : follow).Step(frame);
+            // (what carries her moves her by no step of hers)
+            if (settings.FollowLog.Value && !flat) walls.Step(frame, stood + (her.Carrier != null ? frame.Carried : Vector3.zero), follow.Note);
             if (!Finite(her.Position) || !Finite(her.Facing) || (her.Up.HasValue && !Finite(her.Up.Value)))
             {
                 // Only reachable from the foundation's own follower now (an integration's NaN is
