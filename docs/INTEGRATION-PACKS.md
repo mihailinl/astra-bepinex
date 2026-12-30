@@ -1,6 +1,6 @@
 # Integration packs: what a game integration ships for Astra
 
-> This page is synced from the engine's integration-packs.md on 2026-12-16. The engine that implements
+> This page is synced from the engine's integration-packs.md on 2026-12-30. The engine that implements
 > it (astra-avatar-engine) keeps the source of truth; `tools/check-protocol-sync.sh` compares this copy
 > with it whenever the engine is checked out beside this repository. The wire messages it names
 > (`wear`, `unwear`, `outfit`) are in [`PROTOCOL.md`](PROTOCOL.md); a first guide is

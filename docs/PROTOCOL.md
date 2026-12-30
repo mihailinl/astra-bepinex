@@ -1,6 +1,6 @@
 # The Astra game bridge protocol
 
-> This page is synced from the engine's BRIDGE.md on 2026-12-16. The engine that implements the
+> This page is synced from the engine's BRIDGE.md on 2026-12-30. The engine that implements the
 > protocol (astra-avatar-engine) keeps the source of truth; `tools/check-protocol-sync.sh` compares
 > this copy with it whenever the engine is checked out beside this repository.
 
@@ -128,7 +128,7 @@ is refused (browsers are not allowed in); native clients do not send one.
 {"t":"hello","v":1,"client":"astra-unity/PEAK","game":"PEAK","foundation":"0.5.0","integration":"astra.peak","shadow":"caster",
  "want":[2560,1440],"caps":["warn"],"params":[{"name":"climbing","type":"bool"},{"name":"speed","type":"float"}],"bones":["rightHand"]}
 {"t":"cam","id":1234,"pos":[x,y,z],"fwd":[x,y,z],"up":[x,y,z],"fovY":45.75,"w":1920,"h":1080,"echo":[a,b,c],"view":0}
-{"t":"avatar","id":0,"pos":[x,y,z],"fwd":[x,y,z],"up":[x,y,z],"vel":[x,y,z],"anchor":"feet","carried":false,"carrier":[x,y,z],"cut":false,"scale":1.2,"ground":{"left":{"pos":[x,y,z],"up":[x,y,z]},"right":{"pos":[x,y,z]}},"params":{"speed":1.4,"airborne":false}}
+{"t":"avatar","id":0,"pos":[x,y,z],"fwd":[x,y,z],"up":[x,y,z],"vel":[x,y,z],"anchor":"feet","carried":false,"carrier":[x,y,z],"cut":false,"face":"free","look":[x,y,z],"scale":1.2,"ground":{"left":{"pos":[x,y,z],"up":[x,y,z]},"right":{"pos":[x,y,z]}},"params":{"speed":1.4,"airborne":false}}
 {"t":"param","set":{"speed":0.0}}          // parameters on their own (null = back to the default)
 {"t":"play","state":"seat"}               // enter a state of her animation set by name
 {"t":"trigger","name":"music_mid"}         // raise a token into her graph
@@ -200,11 +200,15 @@ is refused (browsers are not allowed in); native clients do not send one.
   frames in between.
   Send it when the reply's `caps` lists `bones` (an older engine ignores it anyway).
 - **`hello`'s `caps`** (optional, a list of words) — what YOUR side understands beyond the first
-  contract, so the engine sends an optional message only to a game that reads it. Today two words:
+  contract, so the engine sends an optional message only to a game that reads it. Today four words:
   **`warn`** — send it to be told what went wrong with what you sent (the `warn` message below);
   **`capture`** — send it to hear the owner's capture switch WHILE you play (the `capture` message
   below, from an engine whose reply's `caps` lists `capture-live`); without it you learn the switch
-  only from a hello reply's `inbox`.
+  only from a hello reply's `inbox`;
+  **`size`** — send it when you multiply her size in yourself (the `size` message below, from an
+  engine whose reply's `caps` lists `size`); without it the engine does;
+  **`gather`** — send it when you can put her where the engine asks (the `gather` message below, from
+  an engine whose reply's `caps` lists `gather`); without it she takes shape wherever you have her.
 - **`hello`'s `params`** (optional) — the animator parameters you SEND, each
   `{"name": …, "type": "float"|"bool"}`, names spelled as a set's `[parameters]` keys (an identifier
   of at most 32 characters), at most 64. The engine keeps the list, per `integration` (none, nothing
@@ -255,7 +259,9 @@ is refused (browsers are not allowed in); native clients do not send one.
   basis: with it she takes the full orientation `fwd`/`up` describe — a vehicle's pitch and roll
   tilt her with the seat — and the rotation is about the anchored point, so a pinned pelvis stays on
   the seat point; without it she stays upright, turned by `fwd`'s horizontal part. `up` need not be
-  exactly perpendicular to `fwd` (it is re-orthogonalised), but must not be parallel to it.
+  exactly perpendicular to `fwd` (it is re-orthogonalised), but must not be parallel to it. One
+  within 1° of straight up is upright, as if absent: send `up` for a tilt, not as a matter of
+  course — a tilted body faces exactly where `fwd` says and does not step (see below).
   **`scale`** (optional, 0.05–20, default 1) is her SIZE in your world, uniform, applied about the
   anchor (a pinned pelvis stays on its seat). Her published depth stays in your metres. Her
   animation set reads her speed at her size — `speed` is declared `body_relative`, so a 1.5× Astra
@@ -281,6 +287,31 @@ is refused (browsers are not allowed in); native clients do not send one.
   the engine drops (a burst coalesced to its last, a full queue) hands it to the next one. Without
   `cut`, a move of more than 2 m in one `avatar` (relative to the carrier when there is one) is
   taken for a cut anyway, and stepping on or off a carrier is no motion either.
+  **`rebase`** (optional, default `false`; engine `caps` `rebase`): your COORDINATES changed with
+  this `avatar`, and nothing moved — a floating origin shifted, or a game on a planet re-set the
+  axes it gives everything in at the player's feet (AstraUE in Astroneer, every ~30 m of walking).
+  Her `pos`, the camera and the sun are all in the new ones from this message on. What the engine
+  keeps in the world near her — an effect's particles, the flow stream, her planted feet, a body a
+  veil holds where she stood — keeps its place against HER, not the old numbers, and the move is
+  no motion, no step and no carrier's. Send it once, on the `avatar` of the tick that changed them;
+  like `cut` it is never lost on the way. Without it the engine reads the new numbers as her
+  jumping there, and what was near her stays behind at the old ones.
+  **`turn`** (optional, with `rebase` only; part of the `rebase` cap): your new axes TURNED against
+  the old — a unit quaternion `[x, y, z, w]` in the bridge's axes (glTF: right-handed, +Y up),
+  after your own conversion, in the order `bones` gives `rot` (a left-handed game flips it the same
+  way: `[−x, −y, z, w]`). A direction `d` of the old axes is `turn·d` in the new; HER BODY is the
+  fixed point, so a place `p` kept in the world is at `her_new + turn·(p − her_old)`. Everything
+  the engine keeps in the world is carried by it — the flow stream's head and trail, an effect's
+  particles, the way the player went, her planted feet, a held body — and every direction kept
+  with them is turned. Leave it out when the axes only moved (a floating origin): the rebase is
+  then a shift alone — the same numbers against her, as before `turn` was read (were her facing
+  to change in that message, it is she who turned, not the world). Several re-sets between two `avatar`s are ONE
+  `turn`, the whole of it; a `rebase` the engine folds into the next (a burst, a full queue) hands
+  its `turn` on, turned before the next one's own. One that does not read — not four finite
+  numbers, or far from unit length — is set aside (the engine notes it) and the `rebase` taken
+  without it; one a little off unit is made unit; a `turn` with no `rebase` is no turn.
+  (Astroneer's planet axes turn ~3° at each re-set: kept at the same numbers, a flow head 10 m off
+  jumped half a metre, 2026-12-22.)
   **`ground`** (optional; engine `caps` `ground`) is the ground under each of her feet as you found
   it: `{"left":{"pos":[x,y,z],"up":[x,y,z]},"right":{…}}` — a point of your ground under that foot
   (your world metres, like `pos`) and its up (the surface normal, any length; absent = straight
@@ -292,6 +323,29 @@ is refused (browsers are not allowed in); native clients do not send one.
   farther from `pos` than about a stair and a half is not hers (a ledge, a fall) and is ignored.
   Leave `ground` out while she is airborne (a jump, a fall) and while she sits (`anchor` other than
   her feet): without it she stands on the flat floor at `pos`, as before.
+  **How she turns** (engine `caps` `stance`): standing on the ground, `fwd` is the facing you ASK
+  for, and she answers it as a person does. While it is within her look's reach (about 115° to
+  either side) her body stays as it stands and her eyes, her head and at last her chest go to the
+  player; past it — or after a couple of seconds of looking over her shoulder — she turns round to
+  `fwd` in steps, the short way. Walking, she faces `fwd` (set off far from it, she turns to it
+  in one turn of her own as she goes). So turn `fwd` to the player as freely as you like, and
+  keep sending the facing you WANT, never one you read back off her. While `fwd` still swings
+  fast (over about 2 rad/s) she waits for where it stops before she turns round, so a sweep is one
+  turn and not a chase — for at most about a second: one that keeps swinging that fast (a player
+  running round her) is turned to after all, a turn at a time. Her feet keep to the
+  ground under her the whole time: she steps after a nudge, and her stride holds whatever her speed.
+  When and how fast is her character's (`[stance]`, `docs/config-manifest.md` §2.6o).
+  It is followed exactly wherever the game and not her legs has her — an `anchor` other than her
+  feet, a tilting `up`, `carried`, a `carrier` — what she was turned away from it by easing out within a
+  fifth of a second; a `cut` takes it at once. A state you `play` or `trigger` (a strike, a dance)
+  begins at the `fwd` you send with it, the same way; once you have not turned it for 0.2 s she keeps
+  that facing like any other, so a player walking round a dance does not spin it. The next state you
+  send is given its facing anew. **`face`** (optional, `"free"` by default):
+  `"exact"` says the same of any other placement — a scene laid out to the degree. **`look`**
+  (optional) is the point she looks at when she looks at whoever she is with, in world metres: send
+  the player character's head when your camera is not their eyes; without it she looks into the
+  camera of view 0. Take it from the SAME frame of your game as the `cam` that follows it: a point
+  of one frame under a camera of another puts the player a frame of his run off his own picture.
 - **`play` / `trigger` / `resume`** — the SAME animation cues Astra's daemon sends. `play` enters a
   state by name and HOLDS it until the graph leaves it (a played state is hers; nothing the engine
   decides takes it back); `trigger` raises a token and takes whatever edge the current state
@@ -302,13 +356,40 @@ is refused (browsers are not allowed in); native clients do not send one.
   states: `idle`, `sit` (a window-edge perch — not for games), `drag`, **`seat`** (a chair: sits
   down, sits, stands up; `trigger unseat` stands her up through the outro, `resume` at once),
   `dance_slow` / `dance_mid` / `dance_fast`, and **`move`** / **`air`** (below) — which you never
-  `play`: her parameters take her there. **Work and items** — PLANNED: these states and the parameter `carrying` are not yet in the
+  `play`: her parameters take her there. **Your player is away** (he has stood a while without touching
+  anything): `trigger rest_floor` sits her down where she stands, `rest_lie` lays her down (across her
+  facing, 0.7 m to either side of her feet, times `scale`), `rest_wall` by a wall with her back to
+  it, `rest_lean` leans her against one standing, `rest_camera`, once you have put her
+  right before your player's camera and facing it, has her look into it and knock on it (when it is
+  within about a metre of her shoulder; the sound is hers), and `rest_end` ends any of them; `rest_play`
+  has her do one thing of her own. For the two wall ones put her feet 0.36 m (times `scale`) from the wall,
+  facing away from it, first. Moving her, `airborne` and `teleport_in` take her out of any of them at
+  once, and a rest is entered only from `idle`. **He is back while she is at his camera**: send
+  `player_back` INSTEAD of `rest_end` (to an engine whose `caps` list it), and she waves to him; keep
+  her there, facing him and at no speed, for 4.8 s, or take her along at once if he goes away. When
+  the visit simply runs out it is `rest_end` as ever. An engine that knows them lists `rest` in its `caps`,
+  unless Astra's owner has them switched off or the set she wears has none: ask for none then. (The built-in 2D one has them since 2026-12-26;
+  drawn flat, she sits down on the floor for `rest_wall` and `rest_lean` too.) **Work and items** — PLANNED: these states and the parameter `carrying` are not yet in the
   built-in set (until they ship, a `play` of one is answered `state_unknown`), and when they do they
   are data, provided by the built-in set: `strike` (a
   weapon swing), `chop` (an axe at a tree), `mine` (a pick at rock), `pick_up` (from the ground),
   `give` (hands something over) and `guard` (a shield or a block), each a one-shot you `play`; and
   the parameter **`carrying`** (bool: something is in her hand — her arm holds it; draw the item
   yourself at her `rightHand`, from `hello.bones`).
+- **She rests by herself** (2026-12-26). In a game whose mod does not do the above, the engine does: once
+  your player has stood 45 s without turning view 0, she may sit down where she stands, or warm up,
+  and gets up when he stirs (`[rests]` of her set). Under the ReShade
+  add-on she may also walk up to view 0's lens and knock on it, but only over ground your placements or
+  the player (`look`, else view 0 near her) have walked: the engine sees no wall of yours, so with none
+  before the lens she does not come. Your next stroll of her ends that visit; one that takes your Astra
+  behind view 0, where `astra-unity` before 0.11.6 draws nothing of her, ends any rest, in a puff. Nothing is asked of
+  you. Meanwhile your `avatar.pos`, `speed` and `airborne` are remembered and not shown: she is drawn,
+  and her `bones` told, where she SITS; then she walks the way you took her meanwhile and is yours
+  again. At once, wherever she is: a `cut` (or a move of more than 2 m without one), an `anchor`, `carried`, a `carrier` that moves, an `up` that
+  leans, `face: "exact"`, another `scale`, any cue of yours. **Your mod sees to her rests itself?** Say
+  `"own_rests": 1` among `avatar.params`, once a connection is enough: the engine then never does. It also keeps out after your
+  first `rest_*` cue, and for the foundations known to do it (`astra-unity` from 0.11.6,
+  `astra-reshade` for Unreal from 0.3.4). Astra's bag key `engineRests` = `false` turns it off.
 - **`params`** (on `avatar`, or alone as `param`) are her animation set's ANIMATOR PARAMETERS —
   **raw facts, never decisions**: send how fast she moves, not `gait: "run"`. What a fact means —
   which state, which clips, how fast her legs go — is decided by her animation set, which a user can
@@ -325,10 +406,13 @@ is refused (browsers are not allowed in); native clients do not send one.
   | `speed` | float, body-relative | her ground speed in YOUR m/s (the length of `vel` along the ground is right); read at her `scale` |
   | `airborne` | bool | she is off the ground — a jump or a fall. Debounce it: a flag that flickers for a frame on rough ground makes her hop. |
 
-  Above `speed` 0.15 she is in **`move`**: one blend over walk (0.7 m/s) → jog (2.4) → sprint (4.0),
-  her legs paced to the speed you send so her feet do not skate (up to 1.5× past the last). Below
+  Above `speed` 0.15 she is in **`move`**: one blend over walk (0.66 and 1.3 m/s) → run (3.0),
+  her legs paced to the speed you send so her feet do not skate (the run up to 2× its own pace, about 6 m/s). Below
   0.08 she stands. `airborne` puts her in **`air`**; landing while still moving goes straight back
-  into her stride, landing standing plays the landing. The clips are IN PLACE: you move her (`pos`),
+  into her stride, landing standing plays the landing. The built-in 2D set splits the way up from the
+  way down: `airborne` plays her push-off and her rise (`leap`), and once she goes down her fall (`air`);
+  walked off a ledge, she only falls. The engine reads which from the `pos` you send, so send `airborne` from the moment her
+  feet leave the ground until they are down. The clips are IN PLACE: you move her (`pos`),
   the clip moves her legs.
 - **`text`** — `{"t":"text","slot":"reminder","text":"…"}`: set one TEXT SLOT, the string a pack's
   prop shows on its label (`[effects.X.label]`, `docs/reminder-peek.md`). The daemon's
@@ -424,6 +508,43 @@ is refused (browsers are not allowed in); native clients do not send one.
     her with something), never a message that is `is_whole`'s kind of whole. `WGPU_WORLD_FOG=off`
     turns it off for a live A/B. Send it only when the hello reply's `caps` lists `light.fog` — an
     engine from before that word drops it silently.
+  - **`gain`** (optional, `[r, g, b]`, LINEAR, each 0.25..4.0 — bounded, not refused) — what YOUR
+    picture does to the light of the world around her, measured from the picture itself: the
+    colour grading and exposure hers, composited after them, never gets, or how much brighter your
+    world shows than the light you could report (a game whose shaders light its rooms past its
+    lamps). Her lit light, her shade and her fog are multiplied by it AFTER the band — the band's
+    curve guards against a game's light units, and a measured picture must not be squashed by it
+    (a ×1.5 through the curve came out +18% in a room). A gain below 1 never takes her under the
+    band's floor (your `look.floor`, or the default): that part of the darkening is given back.
+    Absent = 1. Measure it; never send a
+    taste. A `gain` alone is not a light and never makes a message whole. Send it only when the
+    hello reply's `caps` lists `light.gain` — an engine from before that word drops it silently;
+    fold it into your light values there instead.
+  - **`seen`** (optional, `{"near":[r,g,b],"all":[r,g,b]}`) — what YOUR picture SHOWS, without her in
+    it, as sRGB values 0..1: `near` the colour around her (the ground she stands on and what is
+    beside her, at about her depth), `all` the whole picture's mean. The picture as the player sees
+    it, or as it is before your game's effects where `gain` says what those do. Report it and
+    nothing else: how far a dark place darkens her is the ENGINE's to decide, one rule for every
+    game. Where you read your game's ambient (`ambientSrc` `local` or
+    `global`) the picture corrects her light a little, up or down, never over `look.ceiling`; where
+    you could not (`none`: with an even `ambient` of 1 for want of a better one, or beside lamps
+    whose strength you do not know) it alone says how much light there is, and only darkens. In a
+    dark picture both come to the same night, a level of 0.135 - **under `look.floor` where that is
+    higher** (the default is 0.20), for the floor guards against wrong light data and the picture is
+    what the player sees; a floor under 0.135 holds. A lamp you name that lights her lifts the
+    night; a sun does not (a moon is one). It is on her AFTER the band, beside `gain`; a `fog` as
+    you sent it (`look.floor` 0.05 or less) takes the correction and not the night. It is
+    averaged over the views, so that a look around does not change her: ten seconds of a lit window
+    do nothing while she stands, and a few steps of HERS (some 2.5 m) make it the new place's. A light lit or put out
+    beside her reaches her in a second or two while your `camera` holds still. Send it
+    about twice a second or more, and keep the last reading while she is out of view. When you can
+    no longer read the picture, leave `seen` out: an old reading would keep her dark. Said in
+    the FIRST `light` of a connection it is on her at once; said later, it comes over ONE SECOND from
+    that message, straight in stops, and it always goes the same way: a client that darkened her
+    itself until then lets go in step - at once, or over that second. Absent = nothing moves. Alone it is not a light and
+    never makes a message whole. Send it only when the hello reply's `caps` lists `light.seen`, and
+    then do no darkening of your own; to an engine from before that word, keep yours.
+    `WGPU_WORLD_SEEN=off` turns the rule off for a live A/B; the word is then not in `caps` either.
 - **`clip_ready`** — a move your runner CAPTURED from the game (its own animator sampled into a
   VRMA: each bone measured against the rig's BIND POSE as its rest — the skinned mesh's bind pose
   under the Animator, straightened to a T-pose — kept in place: the take carries no root motion), offered to the
@@ -468,13 +589,16 @@ is refused (browsers are not allowed in); native clients do not send one.
 ### Engine → game
 
 ```json
-{"t":"hello","v":1,"engine":"astra-avatar-engine","ver":"0.2.0","shm":"/dev/shm/astra-frame","maxW":2560,"maxH":1440,"views":8,"caps":["views","caster","crop","light","light.fog","params","cues","game-level","hello.params","warn","lenient","capture","capture-live","want","bones","wear","time","ground","carrier","touch"],"inbox":"/home/u/.config/astra/companion/pack/inbox/capture/astra.peak","bones":["rightHand"],"bones_rev":1}
+{"t":"hello","v":1,"engine":"astra-avatar-engine","ver":"0.2.0","shm":"/dev/shm/astra-frame","maxW":2560,"maxH":1440,"views":8,"caps":["views","caster","crop","light","light.fog","params","cues","game-level","hello.params","warn","lenient","capture","capture-live","want","bones","wear","time","ground","carrier","stance","touch","rebase","size","gather"],"inbox":"/home/u/.config/astra/companion/pack/inbox/capture/astra.peak","bones":["rightHand"],"bones_rev":1,"size":1.2}
 {"t":"error","msg":"\"fovY\" 0.5 is outside 1..=179 degrees"}
 {"t":"warn","code":"param_undeclared","name":"climbing"}
 {"t":"warn","code":"bone_unknown","name":"sword","why":"not a VRM humanoid bone name (\"rightHand\", \"head\", …): it is not streamed"}
 {"t":"warn","code":"clip_refused","name":"climb-1760000000.vrma","why":"capture is off for 'astra.peak' (switch it on in the Studio's Games)"}
 {"t":"capture","inbox":"/home/u/.config/astra/companion/pack/inbox/capture/astra.peak"}
 {"t":"capture","inbox":null}
+{"t":"size","k":0.8}
+{"t":"gather","pos":[12.4,3.1,-48.0]}
+{"t":"gather","pos":null}
 ```
 
 `inbox` (optional) is your CAPTURE INBOX — the directory a `clip_ready`'s file goes into. It is
@@ -489,6 +613,36 @@ name now (created, owner-only): start capturing into it, no reconnect needed. `n
 OFF: stop sampling NOW, discard any take in progress (and its `.part`), offer nothing more — a
 `clip_ready` sent after it is refused. An engine whose reply has no `capture-live` never sends it:
 there the switch reaches you at your next hello.
+
+**`size`** — how big the user wants her in YOUR game (a slider in Astra, per game, 0.5 to 2; 1 = the
+size you give her). When your hello's `caps` lists `size`, the reply carries the number now as
+`size`, and a `size` message follows each change while you play: multiply your own `avatar.scale` by
+it, and with it whatever you place by her body — a `carried` anchor, a hold her hands reach. The
+engine then multiplies nothing. When your hello does not list it, the engine multiplies the `scale`
+of every `avatar` itself: she is the size the user asked for, but what you placed for a body of your
+size stays where you put it. A session no daemon token admitted is always at 1.
+
+**`gather`** — where her stream is to become her again. While your player goes too fast for her body she
+flies beside them as a stream of particles (`docs/flow-form.md`), and your hidden follower is somewhere
+behind. When the player slows, the engine names the place the stream is at, in your world: a point in
+the AIR — the floor under it is along her up. Sent only when your hello's `caps` lists `gather`.
+
+- **`pos` is a place**: ONCE, find the free spot of floor nearest to it, on the player's side of any
+  wall and no closer to them than you ever put her; put her hidden body there at once and send that
+  `avatar` with `cut: true` (`avatar.cut`), facing the player, with no `teleport_out` /
+  `teleport_in` and no `speed`. That `cut` IS the answer: send it even when she is there already. Keep
+  her there until `pos` is `null`, 3 s at most.
+- **`pos` is `null`**: it is over. She has taken shape, or the player is off again. Follow as usual.
+- A second place with no `null` between them is a new landing: answer it afresh.
+- **Nowhere to stand** near it: put her where you usually would, with the `cut` all the same. A spot up
+  to about 1.5 m from the point still reads as the stream coming down; 2 m and more, as a new flight.
+  Safe ground comes first. With no floor for her ANYWHERE by the player, do not answer: it goes as
+  for the body below.
+- **A body that is where it is for a reason** (a ship's deck, a seat, a passenger) does not answer. The
+  engine waits half a second in the air, then the stream goes to her where she is, as it does with a
+  game that never listed the word.
+- The place is in the coordinates of the last placement you sent. If yours are renamed
+  (`avatar.rebase`) before you read it, rename it as well.
 
 Map the ring named by `shm` in the hello reply. `views` is how many views (`cam.view` 0..views−1)
 the engine draws: an engine from before views sends no `views` and takes EVERY `cam` for the main
@@ -526,6 +680,8 @@ as an empty list. The words today:
 | `light` | the `light` message's fields BEFORE fog: `sun`, `ambient`, `ambientCube`, `ambientSrc`, `open`, `lamps`, `suns`, `look` |
 | `light.fog` | `light.fog` — the game's haze on her |
 | `look.slope` | `light.look.slope` — a straight line for her light instead of the band's curve |
+| `light.seen` | `light.seen` — what your picture shows around her; the engine darkens her by it |
+| `light.gain` | `light.gain` — what your picture does to its world's light, on her after the band |
 | `params` | `param`, and `avatar.params` |
 | `cues` | `play` / `trigger` / `resume` |
 | `game-level` | `hello.game` / `foundation` / `integration` — Astra shows the owner which game holds her |
@@ -540,10 +696,43 @@ as an empty list. The words today:
 | `time` | the `time` message — her body follows how fast your world runs |
 | `ground` | `avatar.ground` — the ground under each of her feet; her legs set her feet on it |
 | `carrier` | `avatar.carrier` and `avatar.cut` — what she stands on and moves with (her hair and clothes feel her motion relative to it), and a move that is no motion |
+| `stance` | her body turns to `avatar.fwd` as a person's does, and her feet keep to the ground; `avatar.face` and `avatar.look` |
 | `touch` | the `touch` message — what touches her (a hand on her head): her head gives under it (§Touching her) |
+| `rebase` | `avatar.rebase` — your coordinates changed with this `avatar` and nothing moved (a floating origin, a planet's axes re-set): what is kept in the world near her keeps its place against her; with `avatar.turn`, how the axes turned, it is turned with them about her |
+| `size` | tells you the size the user set for her in your game, when your `hello.caps` lists `size` (the `size` message) |
+| `gather` | tells you where her stream is to become her again, when your `hello.caps` lists `gather` (the `gather` message) |
+| `rest` | the triggers `rest_floor` / `rest_lie` / `rest_wall` / `rest_lean` / `rest_camera` / `rest_play` / `rest_end`: what she does while your player is away |
+| `player_back` | the trigger `player_back`: your player is back while she stands at his camera, and she waves to him |
 
 A new optional message or field gets its own word in the engine release that acts on it — the
 game's fog is `light.fog`.
+
+### When she is a 2D character
+
+The user may wear a 2D character. You do nothing for it: the same `cam`, `avatar`, params and ring.
+What the picture holds is a flat card standing at her `pos`, always turned to your camera.
+
+- **The turn** is about the vertical, toward the camera's POSITION: turning your camera on the spot
+  turns nothing. Looked at from more than 30° above or below she leans
+  back so she is never squashed; her depth stays that of the upright card, so the wall behind her
+  does not cut her head off.
+- **Her sides**: where her set has them drawn (the built-in one: standing, walking, running), a
+  camera she goes away from sees her back and one she comes at sees her front; standing, her `fwd`
+  says which way she looks. Told per view, from `avatar` and `cam` alone.
+- **Depth, `crop`, fog and light** work as for a 3D body. Her light is one tint over the picture,
+  never brighter than she is drawn.
+- **`params`**: `speed` and `airborne` play her walk, her run and her flight when her set declares them (the
+  built-in one does; an older set of the user's slides in its standing pose). She is mirrored while she walks
+  to the left of the picture, separately in each view.
+- **`anchor`**: `hips` is the line her pose sits on, `head` the top of her art, anything else her
+  feet.
+- **Her shadow**: the caster (flag 64) and the sun view (plane 3) hold her silhouette turned to the
+  light, standing as far in front of her feet as a body is deep there (a tenth of her height), so that
+  your shadow bias does not part the shadow from her. The caster has both windings and its `topology` changes with her pose.
+- **`bones`**: none, so no flag 256 — hide the item in her hand. A **`touch`** on her head
+  strokes her when her set says how tall her head is (the built-in one does); `wear` is accepted and shows nothing; `ground` is not used.
+- **Her height** is her character's own (1.55 m for a full-length drawing, less for a chibi), before
+  your `scale`.
 
 ### Touching her
 
@@ -699,6 +888,12 @@ caster (flag 64)  at slot data + (+112), 16-aligned after the sun view (or after
                   then V × f32[3] positions @ +64: game metres from the origin, world axes
                   then V × f32[3] unit normals, world axes
                   then T × u16[3] triangles, counter-clockwise seen from the outside (glTF)
+star (flag 1024)  at slot data + 2·w·h·4 (flag 128: 2·width·height·4 of the rectangle), where a sun
+                  view would be; only with 512 and 16:
+                  +0 u32 'GOES' (0x53454F47)   +4 u32 64, the bytes of this block (a longer one
+                  later: read what you know)   +8/+16/+24 f64 where the star is in this picture
+                  (the game's world, as `cam.pos`)   +32 f32 vel[3]: how it goes there, m/s, the
+                  same axes, without the `carrier`'s own motion   +44..64 zero
 bones (flag 256)  at slot data + (+124), 16-aligned after the caster (or where it would start):
                   +0 u32 'BONE' (0x454E4F42)   +4 u32 N (≤ 8)   +8 u32 REV (the reply's bones_rev)
                   +12 u32 zero
@@ -710,19 +905,27 @@ bones (flag 256)  at slot data + (+124), 16-aligned after the caster (or where i
 
 - **Flags** the engine writes: `8` (depth is linear metres) | `16` (plane 3 unused) or `32`
   (plane 3 holds her sun view) | `64` (the slot carries her shadow caster) | `256` (the slot carries
-  the pose of the bones your `hello.bones` named) | `512` (nothing of her body is in this picture: she is a
-  stream of particles beside the player) | `1024` (plane 3 starts with that stream's own place and speed, below) | `128` (the planes are her
+  the pose of the bones your `hello.bones` named) | `512` (nothing of her body is in this picture:
+  she is a stream of particles, light of their own and no surface. If you shade her picture by your
+  game's light, leave this one unshaded, and never let it make what is behind it darker. While she
+  turns into the stream and back, body and particles are in one picture and the flag is off: ease
+  your shading over about a quarter of a second when it changes) | `1024` (this picture of the star
+  says where the star is and how it goes; below) | `128` (the planes are her
   rectangle only — `hello.crop`; an EMPTY rectangle means nothing of her is in this view: clear her,
   as for an all-zero picture; outside the rectangle she is transparent). Rows are
   **top-down** (flag `2` — bottom-up — is never set). Readers of the Minecraft format should honour
   all flags: `1` = depth NDC `[0,1]`, `2` = bottom-up rows, `4` = reversed Z.
-- **Her stream's place** (flag 1024, only with 512 and 16): 64 bytes at the start of plane 3 — `+0` u32 'GOES'
-  (0x53454F47), `+4` u32 the block's bytes (64; read what you know of a longer one), `+8` f64[3] where the stream's
-  head is in this picture (the axes, origin and metres of your `avatar.pos`), `+32` f32[3] how it flies, m/s, the
-  motion of an `avatar.carrier` left out (add yours). While
-  she is a stream her body is hidden and elsewhere: move such a picture on by the stream, `pos + vel · age`
-  (`age`: since you sent its camera, 0..0.1 s), and ask her body nothing, not even whether it is before the camera.
-  Without the flag, or with a block that is not whole, do as for any picture.
+- **Moving an older picture along.** A picture shown a few milliseconds after its camera was sent is
+  moved by how far she went since — by her placement. A picture of the STAR (512) is not hers: her
+  body is hidden and goes its own way, and the star flies with the player. Move it by its own
+  (1024): `then = place`, `now = place + vel · age`, `age` = seconds from the camera of its host
+  frame to the camera you show it through, held to ±0.1 — and ask her body nothing for it, not even
+  whether it is ahead of the camera. Both are in the coordinates of the picture's own camera: if you
+  renamed them since (`avatar.rebase`), rename `place` and turn `vel` as you do her placement, or the
+  star is thrown by the whole shift until the next picture. Without the flag (an older engine, `flowGoes` off, her body in
+  the picture) do as before. A jump of the star itself (put beside a player who was put elsewhere)
+  is not in its velocity. Moved by her body, the star hopped 12–26 px of 2560 along its tail, 12
+  times in 3.5 s (The Witcher 3, 2026-12-24).
 - **Reading** (a seqlock): read the counter @32; unchanged → no new frame. `slot` = @40. Read `seq`;
   odd → try later. Copy the planes and the descriptor. Read `seq` again; changed → discard.
   **Re-read the stride @16 with every frame**: if it is not the one you mapped by, the ring was
@@ -778,7 +981,7 @@ bones (flag 256)  at slot data + (+124), 16-aligned after the caster (or where i
   written only when your `hello` asked for it (`"shadow":"caster"` or `"both"`).
 - **The bones ride with EVERY view's frames** (unlike the caster), each in the pose of the picture
   beside it: read them from the slot you composite. Written only when your `hello` named `bones`
-  and the frame has a picture of her (no body, a 2D character: no flag 256 and `+124` = 0 — hide
+  and the frame has a picture of her (no body: no flag 256 and `+124` = 0, and always so for a 2D character — hide
   your item then). N is the number of bones the reply's `bones` listed; each entry's index is the
   bone's place in YOUR `hello.bones` (a name the engine did not know leaves a gap), in the reply's
   order. REV is the revision of the hello list its indices index: compare it with the last reply's
@@ -836,10 +1039,15 @@ bones (flag 256)  at slot data + (+124), 16-aligned after the caster (or where i
   no precision) and in your world's axes after the usual z flip of a left-handed engine — which
   also reverses the winding: flip each triangle, or draw both sides (her hair and skirt are single
   sheets; drawing both sides is the safer choice for a shadow). Upload the triangles only when
-  `topology` changes (another character, another body); it is the same for the same triangles in
+  `topology` changes (another character, another body; of a 2D character, another pose); it is the same for the same triangles in
   any engine process, so keeping it across an engine restart is right. A frame without a caster
-  (no body, a 2D character, a ring configured too small to hold it) has no flag 64 and `+112` = 0:
+  (no body, a ring configured too small to hold it) has no flag 64 and `+112` = 0:
   hide your copy then. Expressions are not in it, nor are her accessories yet.
+- **While she is gone into a stream** (a flow form's veil has taken all of her body,
+  `docs/flow-form.md`) her picture holds only her particles, and the frame says so the way it says
+  "no body": no caster (no flag 64 — hide your copy), no sun view, every bone `valid = false` (hide
+  what she holds) and her crop is her particles' alone. Your touches are not read meanwhile. Keep
+  placing her as you do; a teleport while she is gone is followed by her stream, never seen.
 
 - **An item in her hand** (`hello.bones`): each frame, put your item at `origin + pos` turned by
   `rot` from the bone's entry IN THE SLOT YOU COMPOSITE — never the newest slot of another view, and

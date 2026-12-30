@@ -36,6 +36,7 @@ LEFT_PACKS='`(notes|src|tools|tests|docs)/[^`]*`|[A-Za-z_]+\.rs\b|`[a-z_]+::[a-z
 bridge_body() {
   awk 'f || /^## /{ f = 1; print }' "$BRIDGE" |
     sed -E 's/ ?\(`notes\/[^`]*`[^)]*\)//g' |
+    sed -E 's/; `render\/[^`]*`//g' |
     sed -E 's/`docs\/integration-packs\.md`/[`INTEGRATION-PACKS.md`](INTEGRATION-PACKS.md)/g'
 }
 
