@@ -49,8 +49,10 @@ namespace Astra.Unity
             // What the game's image effects do to its picture, where she is drawn after them (else 1).
             if (compositor != null)
             {
+                compositor.Grade.TellEngine = link.Supports("light.seen");
                 light.Grade = compositor.ReadGrade(cam, her.Position, HerHeight * scale, her.Placed);
                 light.GainField = link.Supports("light.gain");
+                light.Seen = compositor.Grade.Seen;
             }
             // Its slope only to an engine that knows the word: an older one keeps its curve anyway.
             Look? look = integration?.LookFloor is float floor

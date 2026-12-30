@@ -120,6 +120,28 @@ public class SurroundLawTests
     }
 
     [Fact]
+    public void Her_engine_is_told_the_picture_as_it_is_and_at_half_strength_half_of_it()
+    {
+        var night = new Vec3(0.04, 0.05, 0.08);
+        var all = SurroundLaw.Told(night, 1);
+        Assert.Equal(night.Z, all.Z, 9);
+        Assert.Equal((SurroundLaw.Reference + night.X) / 2, SurroundLaw.Told(night, 0.5).X, 9);
+        Assert.Equal(SurroundLaw.Reference, SurroundLaw.Told(night, 0).Y, 9); // the brightness that leaves her as she is
+    }
+
+    [Fact]
+    public void The_whole_picture_is_its_mean_as_shown()
+    {
+        var p = Fill(0.2f, 0.2f, 0.2f);
+        Paint(p, new SurroundLaw.Box(0, 0, 0.5, 1), false, 6f, 0.4f, 0f); // half of it, brighter than white in red
+        var m = SurroundLaw.Whole(p, W, H, linearProject: false);
+        Assert.Equal(0.6, m.X, 3);
+        Assert.Equal(0.3, m.Y, 3);
+        Assert.Equal(0.1, m.Z, 3);
+        Assert.Equal(Math.Pow(0.2, 1 / 2.2), SurroundLaw.Whole(Fill(0.2f, 0.2f, 0.2f), W, H, linearProject: true).X, 3);
+    }
+
+    [Fact]
     public void Strength_zero_is_off()
     {
         Assert.All(SurroundLaw.LightGain(0.9, 0.5, 0.2, strength: 0), v => Assert.Equal(1.0, v));

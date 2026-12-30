@@ -269,6 +269,24 @@ public class JsonAndMessagesTests
         Assert.Contains("gain", Messages.Rejection);
     }
 
+    /// <summary>`seen`: what the picture shows, last, held to 0..1; a message without it is, letter for
+    /// letter, what an engine from before the word always got.</summary>
+    [Fact]
+    public void light_carries_what_the_picture_shows()
+    {
+        var amb = new Vec3(0.6, 0.6, 0.6);
+        var seen = new Seen { Near = new Vec3(0.05, 0.1234, 1.7), All = new Vec3(-1, 0.2, 0.3) };
+        Assert.Equal(
+            "{\"t\":\"light\",\"ambient\":[0.6,0.6,0.6],\"seen\":{\"near\":[0.05,0.123,1],\"all\":[0,0.2,0.3]}}",
+            Messages.Light(null, amb, null, null, null, null, null, null, null, null, seen));
+        Assert.Equal(
+            Messages.Light(null, amb, null, null, null, null, null, null, null, new Vec3(1.5, 1, 1)),
+            Messages.Light(null, amb, null, null, null, null, null, null, null, new Vec3(1.5, 1, 1), null));
+        seen.Near.X = double.NaN;
+        Assert.Null(Messages.Light(null, amb, null, null, null, null, null, null, null, null, seen));
+        Assert.Contains("seen", Messages.Rejection);
+    }
+
     [Fact]
     public void light_refuses_an_unknown_ambientsrc_too_many_suns_or_a_non_finite_extra_sun()
     {

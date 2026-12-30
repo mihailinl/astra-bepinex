@@ -94,7 +94,7 @@ namespace Astra.Unity
                 MatchEffects = c.Bind("Picture", "MatchEffects", true,
                     "Built-in games where she is drawn after the game's image effects: measure what they do to the game's picture (its colour grading, exposure, tonemapper) and light her the same way. Off = she keeps the light as the scene gives it."),
                 MatchLight = c.Bind("Picture", "MatchLight", 1f,
-                    "Built-in games where she is drawn after the game's image effects: how far the brightness and colour of the game's picture about her move her light (0 = not at all, 1 = all the way, within bounds). A bright room brightens her; a dark place darkens her a little, at no more than half of this."),
+                    "How far the brightness and colour of the game's picture about her move her light (0 = not at all, 1 = all the way). Astra decides what a dark or a bright place does to her, the same in every game. Read in URP 17 and HDRP games, and in Built-in games where she is drawn after the game's image effects; an older Astra: in the last only, where a dark place darkens her a little."),
                 SendLight = c.Bind("Picture", "SendLight", true, "Light her with this game's sun and sky."),
                 Shadows = c.Bind("Picture", "Shadows", true,
                     "Let this game's own lights cast her shadow (a copy of her body that only casts shadows, never drawn)."),

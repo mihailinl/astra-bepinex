@@ -27,6 +27,13 @@ namespace Astra.Unity
     /// stood darker and greyer than the room even with its post-processing measured (it barely changes it).
     /// </para>
     /// <para>
+    /// How far it moves her is her engine's to decide, by the same rule in every game, where it takes the word
+    /// (<see cref="TellEngine"/>: the reading goes to it as it is, <see cref="Seen"/>, and is no part of
+    /// <see cref="Gain"/>). In a game whose pipeline draws her in a pass of its own (URP 17, HDRP: after the
+    /// post-processing) the pass makes the two copies, right before and right after her
+    /// (<see cref="PassCopy"/>), and only that reading is taken: there is nothing to measure of the effects.
+    /// </para>
+    /// <para>
     /// Read back every half second where the GPU can do it without waiting (Mono), else every 2 s with a
     /// read that waits for the GPU (a stripped IL2CPP build keeps no asynchronous one): the copies are
     /// 64×36.
@@ -44,10 +51,14 @@ namespace Astra.Unity
         int seenBuffers = -1, nextOrderCheck;
         float nextRead, lastRead = -1f;
         bool firstSaid, orderSaid, unrelatedSaid, gotOne, pairFlipped, rowsDown;
-        readonly double[] logGain = new double[3]; // smoothed log of Gain, per channel
+        readonly double[] logGain = new double[3], logAbout = new double[3]; // smoothed logs of Gain's two parts, per channel
         readonly double[] effectsLog = new double[3], surroundLog = new double[3]; // the two parts' targets
         readonly LastThree effectsHeld = new LastThree(neutral: true); // the effects' last readings (logs), from neutral: their median is the target
         readonly LastThree surroundHeld = new LastThree(); // the same for the light about her
+        readonly LastThree nearHeld = new LastThree(); // the colour about her as shown: what her engine is told
+        Vec3 near, all;
+        bool told;
+        int passBefore = -1000, passAfter = -1000, passAsked; // the frames her pass last made its copies in
         bool unevenSaid;
         readonly float[] b = new float[W * H * 3], a = new float[W * H * 3];
         Func<int, int, bool> isHers;
@@ -68,7 +79,54 @@ namespace Astra.Unity
         /// <summary>What the game's image effects do to light, and the light about her, per channel, as a
         /// multiplier for every light value she is sent (1, 1, 1 while nothing is measured, or when she is
         /// drawn before them).</summary>
-        public Vector3 Gain { get; private set; } = Vector3.one;
+        public Vector3 Gain => new Vector3(Of(0), Of(1), Of(2));
+
+        float Of(int c) => (float)Math.Exp(logGain[c] + (TellEngine ? 0 : logAbout[c]));
+
+        /// <summary>Her engine takes <c>light.seen</c>: it is told what the picture shows (<see cref="Seen"/>)
+        /// and moves her by it, so <see cref="Gain"/> leaves that out. False = an older engine: it is in
+        /// <see cref="Gain"/>, as it always was.</summary>
+        public bool TellEngine { get; set; }
+
+        /// <summary>What the game's picture shows, for her engine; null while nothing is read, or it is not
+        /// to be told (<see cref="TellEngine"/>, <see cref="Strength"/>).</summary>
+        public Seen? Seen => TellEngine && told && Strength > 0f
+            ? new Seen { Near = SurroundLaw.Told(near, Strength), All = SurroundLaw.Told(all, Strength) }
+            : (Seen?)null;
+
+        /// <summary>The copy her own pass is to make of the camera's finished picture, right
+        /// <paramref name="after"/> it draws her or right before; null = none wanted (an older engine: such
+        /// a game's light is the scene's alone there, as it was). Made, it is said so (<see cref="PassCopied"/>).</summary>
+        public RenderTexture PassCopy(bool after)
+        {
+            if (gaveUp || !TellEngine || !(Strength > 0f)) return null;
+            // Asked for frame after frame and none made (the camera draws to the screen now): what the last ones
+            // showed is old, and would keep her as dark as it was then.
+            if (++passAsked > 120) LosePass();
+            Make();
+            return after ? this.after : before;
+        }
+
+        /// <summary>Her pass made that copy in this frame. One that was asked for and not made (a camera drawing
+        /// straight to the screen, URP's Compatibility Mode) is no picture, and nothing is read from it.</summary>
+        public void PassCopied(bool after)
+        {
+            passAsked = 0;
+            if (after) passAfter = Time.frameCount;
+            else passBefore = Time.frameCount;
+        }
+
+        /// <summary>Her pass makes no copies any more: what they showed is forgotten, a read still under way too.
+        /// Called inside the render, so the textures stay until <see cref="Stop"/>.</summary>
+        public void LosePass()
+        {
+            passAsked = 0;
+            passBefore = passAfter = -1000;
+            Detach();
+        }
+
+        /// <summary>Her pass is making both copies.</summary>
+        bool InPass => attached == null && passBefore == passAfter && Time.frameCount - passBefore < 30;
 
         /// <summary>Measure what the image effects do ([Picture] MatchEffects).</summary>
         public bool Effects { get; set; } = true;
@@ -94,11 +152,8 @@ namespace Astra.Unity
         {
             if (attached != cam) Detach();
             if (gaveUp) return; // nothing reads the copies any more: none are made
-            if (before == null || !before.IsCreated() || after == null || !after.IsCreated())
+            if (Make())
             {
-                Release();
-                before = Small("Astra grade before");
-                after = Small("Astra grade after");
                 beforeCmd.Clear();
                 // The picture the camera rendered, as its post-processing reads it (CameraTarget), then
                 // that target bound again for whatever runs next at this event.
@@ -150,11 +205,22 @@ namespace Astra.Unity
         /// <summary>Her light is the game's light values again.</summary>
         void Neutral()
         {
-            Gain = Vector3.one;
-            for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
+            for (int c = 0; c < 3; c++) logGain[c] = logAbout[c] = effectsLog[c] = surroundLog[c] = 0;
             effectsHeld.Neutral();
             surroundHeld.Clear();
+            nearHeld.Clear();
+            told = false;
             gotOne = false;
+        }
+
+        /// <summary>The two copies' textures; whether they are new.</summary>
+        bool Make()
+        {
+            if (before != null && before.IsCreated() && after != null && after.IsCreated()) return false;
+            Release();
+            before = Small("Astra grade before");
+            after = Small("Astra grade after");
+            return true;
         }
 
         static RenderTexture Small(string name)
@@ -194,7 +260,7 @@ namespace Astra.Unity
         /// <summary>Read the copies back when due (call once a frame).</summary>
         public void Tick()
         {
-            if (attached == null || before == null || Time.unscaledTime < nextRead) return;
+            if ((attached == null && !InPass) || before == null || Time.unscaledTime < nextRead) return;
 #if !IL2CPP
             if (SystemInfo.supportsAsyncGPUReadback)
             {
@@ -251,7 +317,9 @@ namespace Astra.Unity
         {
             if (firstSaid) return;
             firstSaid = true;
-            Note?.Invoke($"her colour through the game's image effects (she is drawn after them): the game's picture measured before and after them, {how}");
+            Note?.Invoke(attached == null
+                ? $"the light about her in the game's picture: measured where her pass draws her, {how}"
+                : $"her colour through the game's image effects (she is drawn after them): the game's picture measured before and after them, {how}");
         }
 
 #if !IL2CPP
@@ -301,12 +369,13 @@ namespace Astra.Unity
         {
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             string effectsSaid = null, surroundSaid = null;
+            bool effects = Effects && attached != null; // between her pass's two copies there is only her
             // What the image effects did to the world (else the last reading stands).
             var got = EffectsLaw.Measure(b, a, W, H, Her.HasValue ? (isHers ??= IsHers) : null);
             if (got.Ok)
             {
                 pairFlipped = got.Flipped;
-                if (Effects)
+                if (effects)
                 {
                     // its colour held near neutral, then the median of the last three: one jump moves nothing
                     var g = EffectsLaw.LightGains(got.R, got.G, got.B, linear);
@@ -319,8 +388,9 @@ namespace Astra.Unity
             else
             {
                 // a refusal counts as what holds: a lone reading among refusals never moves her (LastThree.Hold)
-                if (Effects) effectsHeld.Hold();
-                if (got.Apart > EffectsLaw.Unrelated && !unrelatedSaid)
+                if (effects) effectsHeld.Hold();
+                if (attached == null) { } // only the light about her is read there
+                else if (got.Apart > EffectsLaw.Unrelated && !unrelatedSaid)
                 {
                     unrelatedSaid = true;
                     Note?.Invoke($"her colour through the game's image effects: {got.Why}: left as it is");
@@ -331,7 +401,7 @@ namespace Astra.Unity
                     Note?.Invoke($"her colour through the game's image effects: {got.Why}: the last reading stands (said once)");
                 }
             }
-            if (!Effects) effectsLog[0] = effectsLog[1] = effectsLog[2] = 0;
+            if (!effects) effectsLog[0] = effectsLog[1] = effectsLog[2] = 0;
             // The world about her (else the last reading stands, as when she walks out of the view).
             if (Strength > 0f && Her is Rect r)
             {
@@ -344,7 +414,12 @@ namespace Astra.Unity
                     surroundHeld.Add(Math.Log(m[0]), Math.Log(m[1]), Math.Log(m[2]));
                     var held = surroundHeld.Median(); // one reading with someone in front of her moves nothing
                     for (int c = 0; c < 3; c++) surroundLog[c] = held[c];
-                    surroundSaid = $"the world about her shows {about.R:0.00}/{about.G:0.00}/{about.B:0.00} ({about.Pixels} px{(rowsDown ? ", copies top row first" : "")}) at strength {Strength:0.##}";
+                    nearHeld.Add(Math.Min(1, about.R), Math.Min(1, about.G), Math.Min(1, about.B));
+                    var n = nearHeld.Median();
+                    near = new Vec3(n[0], n[1], n[2]);
+                    all = SurroundLaw.Whole(b, W, H, linear);
+                    told = true;
+                    surroundSaid = $"the world about her shows {about.R:0.00}/{about.G:0.00}/{about.B:0.00} ({about.Pixels} px{(rowsDown ? ", copies top row first" : "")}) at strength {Strength:0.##}, all of the picture {all.X:0.00}/{all.Y:0.00}/{all.Z:0.00}{(TellEngine ? " (told to her engine, which decides)" : "")}";
                 }
             }
             if (Strength <= 0f) surroundLog[0] = surroundLog[1] = surroundLog[2] = 0;
@@ -354,8 +429,11 @@ namespace Astra.Unity
             double k = !gotOne ? 1 : 1 - Math.Exp(-(now - lastRead) / 1.0);
             lastRead = now;
             gotOne = true;
-            for (int c = 0; c < 3; c++) logGain[c] += (effectsLog[c] + surroundLog[c] - logGain[c]) * k;
-            Gain = new Vector3((float)Math.Exp(logGain[0]), (float)Math.Exp(logGain[1]), (float)Math.Exp(logGain[2]));
+            for (int c = 0; c < 3; c++)
+            {
+                logGain[c] += (effectsLog[c] - logGain[c]) * k;
+                logAbout[c] += (surroundLog[c] - logAbout[c]) * k;
+            }
             line = string.Join("; ", new[] { effectsSaid, surroundSaid }.Where(x => x != null))
                    + $"{(stallMs > 0 ? $" (read in {stallMs:0.#} ms)" : "")}: her light ×{Gain.x:0.00}/{Gain.y:0.00}/{Gain.z:0.00}";
         }
