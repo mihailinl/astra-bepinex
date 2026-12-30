@@ -42,6 +42,8 @@ namespace Astra.Unity
         public ConfigEntry<float> EdgeMargin;
         public ConfigEntry<bool> PictureAge;
         public ConfigEntry<bool> FollowLog;
+        /// <summary>Asked (and written into the file) only where the shared walk's library is.</summary>
+        public System.Func<bool> WalksShared;
         public ConfigEntry<bool> LightLog;
 
         /// <summary>The player's value if they changed it from the foundation's default, else the
@@ -57,6 +59,7 @@ namespace Astra.Unity
         {
             return new Settings
             {
+                WalksShared = () => c.Bind("Follow", "SharedWalk", false, "For testers: she goes with you by the walk every game shares (astra_behaviour.dll). It has no rests yet: she does not sit down.").Value,
                 Enabled = c.Bind("General", "Enabled", true, "Astra in this game. Off lets her go: Astra on the desktop takes her back."),
                 Toggle = c.Bind("General", "Toggle", "F8", "A key (Unity KeyCode name) that hides and shows her; the game keeps her while she is hidden. Empty = none."),
                 Port = c.Bind("Connection", "Port", Bridge.BridgeLink.DefaultPort, "Astra's game-bridge port (WGPU_BRIDGE_PORT)."),
