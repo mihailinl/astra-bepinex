@@ -169,6 +169,11 @@ namespace Astra.Unity
                 Shared.Step(f, Verbose ? Note : null);
                 return;
             }
+            if (Shared != null && f.DeltaTime <= 0)
+            {
+                Shared.Wait(); // the game is paused: as she is
+                return;
+            }
             Shared?.StandUp();
             // Without the integration's own path hint, the way you went (TrailHint) — not for a stroll: that ends at
             // what is in its way, as ever.

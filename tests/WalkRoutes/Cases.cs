@@ -137,7 +137,7 @@ static class Cases
         /// <summary>Her engine has her rests, and the wave; where the player looks when not ahead; a mod holds her now.</summary>
         internal bool Rests, Waves = true, Done;
         internal Vector3? View;
-        internal Func<Walk, bool> Held;
+        internal Func<Walk, bool> Held, Paused;
         /// <summary>The rests this is about: the walk goes on till one begins (<see cref="SatAt"/>).</summary>
         internal string[] About = { RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean };
 
@@ -166,7 +166,7 @@ static class Cases
     }
 
     /// <summary>Where the follower's own walk is known to do worse; it stays as it is beside the shared one.</summary>
-    static readonly string[] OwnDoesNot = { "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves", "rest: on a moving floor", "rest: a drop near" };
+    static readonly string[] OwnDoesNot = { "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves", "rest: on a moving floor", "rest: a drop near", "rest: the game is paused" };
 
     static readonly List<(string Name, Func<Walk> Set)> All = new List<(string, Func<Walk>)>
     {
@@ -396,6 +396,12 @@ static class Cases
             w.Held = k => k.SatAt >= 0 && k.T > k.SatAt + 5 && k.T < k.SatAt + 9;
             return w;
         }),
+        ("rest: the game is paused as she sits, and goes on", () =>
+        {
+            var w = Away(null, k => k.Told.Any(x => x.T > k.SatAt && x.T < k.SatAt + 12) ? "got up for a pause" : UpIn(k, RestLaw.Shortest, RestLaw.Longest - RestLaw.Shortest + 6), 150);
+            w.Paused = k => k.SatAt >= 0 && k.T > k.SatAt + 5 && k.T < k.SatAt + 9;
+            return w;
+        }),
         ("rest: on a moving floor with the player", () =>
         {
             var w = Away(null, k => k.OffFloor > 0 ? $"off it for {k.OffFloor:0.0} s" : UpIn(k, RestLaw.Shortest, RestLaw.Longest - RestLaw.Shortest + 1), 150);
@@ -551,6 +557,7 @@ static class Cases
             if (w.ModCarries) her.Position = at;
             var faced = her.Facing;
             long casts = World.Casts;
+            f.DeltaTime = w.Paused != null && w.Paused(w) ? 0 : Dt;
             if (w.Held != null && w.Held(w)) f.Hold(w.Feet);
             else brain.Step(f);
             w.Casts = Math.Max(w.Casts, (int)(World.Casts - casts));

@@ -129,6 +129,12 @@ namespace Astra.Unity
             rests = 0;
         }
 
+        /// <summary>A frame in which no time passes: none was missed.</summary>
+        internal void Wait()
+        {
+            if (Time.frameCount == lastFrame + 1) lastFrame = Time.frameCount;
+        }
+
         public void Dispose()
         {
             StandUp();
