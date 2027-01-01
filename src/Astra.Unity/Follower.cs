@@ -169,6 +169,12 @@ namespace Astra.Unity
                 Shared.Step(f, Verbose ? Note : null);
                 return;
             }
+            if (Shared != null && f.DeltaTime <= 0)
+            {
+                Shared.Wait(); // the game is paused: as she is
+                return;
+            }
+            Shared?.StandUp();
             // Without the integration's own path hint, the way you went (TrailHint) — not for a stroll: that ends at
             // what is in its way, as ever.
             var given = f.Paths;
@@ -791,16 +797,19 @@ namespace Astra.Unity
             return !BlockedPastHeld(f, lens, (HashSet<int> ignore, out RaycastHit hit) => Compat.Raycast(lens, way, way.magnitude, f.GroundMask, ignore, out hit));
         }
 
-        delegate bool Cast(HashSet<int> ignore, out RaycastHit hit);
+        internal delegate bool Cast(HashSet<int> ignore, out RaycastHit hit);
 
         /// <summary>Whether <paramref name="cast"/> meets something that is not in the player's hands
         /// (<see cref="Compat.Held"/>: a map, a passport before the lens is no wall).</summary>
-        static bool BlockedPastHeld(FrameContext f, Vector3 lens, Cast cast)
+        static bool BlockedPastHeld(FrameContext f, Vector3 lens, Cast cast) => BlockedPastHeld(f, lens, cast, out _);
+
+        internal static bool BlockedPastHeld(FrameContext f, Vector3 lens, Cast cast, out RaycastHit hit)
         {
+            hit = default;
             var held = f.Ignore;
             for (int i = 0; i < HeldAtMost; i++)
             {
-                if (!cast(held, out var hit)) return false;
+                if (!cast(held, out hit)) return false;
                 if (!Compat.Held(hit.collider, lens, RestLaw.HeldSize * f.Unit, RestLaw.HeldNear * f.Unit)) return true;
                 held = held == f.Ignore ? (held == null ? new HashSet<int>() : new HashSet<int>(held)) : held;
                 held.Add(hit.collider.GetInstanceID());
@@ -1388,6 +1397,7 @@ namespace Astra.Unity
         {
             float dt = Mathf.Min(f.DeltaTime, 0.1f);
             if (dt <= 0 || !f.Her.Placed) return;
+            Shared?.StandUp();
             GetUp(); // sat down while you were away: what she waits for now is standing
             var her = f.Her;
             int frame = Time.frameCount;

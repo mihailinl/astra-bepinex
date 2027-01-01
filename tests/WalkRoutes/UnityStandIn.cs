@@ -197,6 +197,9 @@ namespace UnityEngine
         public static Func<float, float, float> Height;
         public static Func<float, float, Collider> Under;
 
+        /// <summary>How many were asked so far.</summary>
+        public static long Casts;
+
         public static void Clear()
         {
             Boxes.Clear();
@@ -227,6 +230,7 @@ namespace UnityEngine
         /// thing it does not meet it, as Unity's casts.</summary>
         public static bool Cast(Vector3 from, Vector3 dir, float far, float high, float radius, HashSet<int> ignore, out RaycastHit best, Predicate<Collider> only = null)
         {
+            Casts++;
             best = default;
             best.distance = float.MaxValue;
             float floor = Height == null ? 0 : Height(from.x, from.z);
