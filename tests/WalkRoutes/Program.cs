@@ -4,6 +4,8 @@
 //   WalkRoutes <routes.txt> <trace.txt> [seeds] [core|mod|ownmod] [questions at a time] [the library's folder]
 // core: by the shared walk (its library beside this program); mod: ...and every few seconds a mod has her for a while;
 // ownmod: the same with the follower's own walk.
+//   WalkRoutes cases <the library's folder> [case]
+// what the routes do not have, each by the follower's own walk and by the shared one (Cases.cs).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -28,6 +30,7 @@ static class Program
     static int Main(string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        if (args[0] == "cases") return Cases.Run(args[1], args.Length > 2 ? args[2] : null);
         var routes = new List<Route>();
         foreach (string line in File.ReadAllLines(args[0]))
         {

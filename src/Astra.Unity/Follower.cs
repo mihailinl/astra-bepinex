@@ -184,10 +184,9 @@ namespace Astra.Unity
             }
         }
 
-        /// <summary>A frame the shared walk has: she is in the world and settled there, on ground that does not carry her,
-        /// and no stream of hers is on its way.</summary>
+        /// <summary>A frame the shared walk has: no puff of this one's is under way, and no stream of hers.</summary>
         bool Shares(FrameContext f) =>
-            f.DeltaTime > 0 && f.Player != null && f.Her.Placed && !f.Newcomer && f.Her.Carrier == null
+            f.DeltaTime > 0 && f.Player != null
             && vanishLeft <= 0 && doneLeft <= 0 && !gathering
             && (f.Gather?.At == null || unchecked(System.Environment.TickCount - f.Gather.CameMs) > GatherLaw.AnswerWithinMs);
 
