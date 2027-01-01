@@ -217,6 +217,22 @@ namespace Astra.Unity
             return Bent ? Mathf.Max(flat, Remaining(her)) : flat;
         }
 
+        /// <summary>What the shared walk asks (<see cref="SharedWalk"/>): the way from <paramref name="her"/> to
+        /// <paramref name="goal"/>, 0 none, 1 straight, 2 it bends: to <paramref name="next"/> first,
+        /// <paramref name="left"/> in all. Asks the hint no more often than <see cref="Steer"/> does.</summary>
+        internal int Way(FrameContext f, Vector3 her, Vector3 goal, float since, Action<string> note, out Vector3 next, out float left)
+        {
+            next = goal;
+            left = 0;
+            sinceAsked += since;
+            if (!have || PathLaw.Ask(sinceAsked, Flat(goal - askedFor), corners: !cursor.Done)) Refresh(f, her, goal, note);
+            if (!have) return 0;
+            cursor.Advance(her.x, her.z);
+            if (cursor.Straight || !cursor.Next(out next.x, out next.y, out next.z)) return 1;
+            left = cursor.Remaining(her.x, her.z);
+            return 2;
+        }
+
         /// <summary>
         /// Standing still near you: is the way to <paramref name="goal"/> a long way round (she is behind a
         /// wall from you, near only through it)? Asked every <see cref="PathLaw.IdleAskEvery"/>, never every frame.

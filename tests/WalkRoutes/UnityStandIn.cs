@@ -140,11 +140,13 @@ namespace UnityEngine
     public class Transform : Object
     {
         public Vector3 position, forward = Vector3.forward, up = Vector3.up;
+        public Quaternion rotation = Quaternion.identity;
+        public Transform parent;
         public Vector3 right => Vector3.Cross(up, forward);
         public Vector3 lossyScale => Vector3.one;
-        public Vector3 TransformPoint(Vector3 p) => position + p;
-        public Vector3 InverseTransformPoint(Vector3 p) => p - position;
-        public Vector3 TransformDirection(Vector3 p) => p;
+        public Vector3 TransformPoint(Vector3 p) => position + rotation * p;
+        public Vector3 InverseTransformPoint(Vector3 p) => Quaternion.Inverse(rotation) * (p - position);
+        public Vector3 TransformDirection(Vector3 p) => rotation * p;
         public Vector3 InverseTransformDirection(Vector3 p) => p;
         public Vector3 TransformVector(Vector3 p) => p;
         public Vector3 InverseTransformVector(Vector3 p) => p;
@@ -191,8 +193,27 @@ namespace UnityEngine
     {
         public static readonly List<BoxCollider> Boxes = new List<BoxCollider>();
         static readonly Collider Floor = new Collider { name = "floor" };
+        /// <summary>The floor's height at (x, z), NaN where there is none; null: 0 everywhere. And what it is of there.</summary>
+        public static Func<float, float, float> Height;
+        public static Func<float, float, Collider> Under;
 
-        public static void Clear() => Boxes.Clear();
+        public static void Clear()
+        {
+            Boxes.Clear();
+            Height = null;
+            Under = null;
+        }
+
+        /// <summary>A box the physics moves (a cart).</summary>
+        public static BoxCollider Cart(float x0, float z0, float x1, float z1, float tall)
+        {
+            Box(x0, z0, x1, z1, tall);
+            var box = Boxes[^1];
+            box.name = "cart";
+            box.center = box.bounds.center;
+            box.attachedRigidbody = new Rigidbody { name = "cart", position = box.bounds.center };
+            return box;
+        }
 
         /// <summary>A box over the ground from (x0, z0) to (x1, z1), this tall.</summary>
         public static void Box(float x0, float z0, float x1, float z1, float tall)
@@ -204,18 +225,20 @@ namespace UnityEngine
         /// <summary>The nearest thing an upright capsule meets on its way: its middle's lower end at <paramref name="from"/>,
         /// <paramref name="high"/> to the upper one, <paramref name="radius"/> thick (0 and 0: a ray). Started inside a
         /// thing it does not meet it, as Unity's casts.</summary>
-        public static bool Cast(Vector3 from, Vector3 dir, float far, float high, float radius, HashSet<int> ignore, out RaycastHit best)
+        public static bool Cast(Vector3 from, Vector3 dir, float far, float high, float radius, HashSet<int> ignore, out RaycastHit best, Predicate<Collider> only = null)
         {
             best = default;
             best.distance = float.MaxValue;
-            if (dir.y < -1e-6f && from.y - radius > 0)
+            float floor = Height == null ? 0 : Height(from.x, from.z);
+            if (only == null && dir.y < -1e-6f && from.y - radius > floor)
             {
-                float d = (from.y - radius) / -dir.y;
-                if (d <= far) best = new RaycastHit { distance = d, normal = Vector3.up, point = new Vector3(from.x + dir.x * d, 0, from.z + dir.z * d), collider = Floor };
+                float d = (from.y - radius - floor) / -dir.y;
+                if (d <= far) best = new RaycastHit { distance = d, normal = Vector3.up, point = new Vector3(from.x + dir.x * d, floor, from.z + dir.z * d), collider = Under?.Invoke(from.x, from.z) ?? Floor };
             }
             foreach (var box in Boxes)
             {
                 if (ignore != null && ignore.Contains(box.GetInstanceID())) continue;
+                if (only != null && !only(box)) continue;
                 Vector3 lo = box.bounds.min, hi = box.bounds.max;
                 Vector3 a = new Vector3(lo.x - radius, lo.y - radius - high, lo.z - radius), b = new Vector3(hi.x + radius, hi.y + radius, hi.z + radius);
                 float enter = float.MinValue, leave = float.MaxValue;
@@ -284,12 +307,17 @@ namespace Astra.Unity
             World.Cast(origin, dir.normalized, distance, 0, 0, ignore, out hit);
         public static bool CapsuleCast(Vector3 p1, Vector3 p2, float radius, Vector3 dir, float distance, int mask, HashSet<int> ignore, out RaycastHit hit) =>
             World.Cast(p1.y < p2.y ? p1 : p2, dir.normalized, distance, Mathf.Abs(p1.y - p2.y), radius, ignore, out hit);
-        public static bool CapsuleCastMoving(Vector3 p1, Vector3 p2, float radius, Vector3 dir, float distance, int mask, HashSet<int> ignore, out RaycastHit hit) { hit = default; return false; }
+        public static bool CapsuleCastMoving(Vector3 p1, Vector3 p2, float radius, Vector3 dir, float distance, int mask, HashSet<int> ignore, out RaycastHit hit) =>
+            World.Cast(p1.y < p2.y ? p1 : p2, dir.normalized, distance, Mathf.Abs(p1.y - p2.y), radius, ignore, out hit, Moves);
         public static bool Support(Vector3 top, float radius, float reach, int mask, HashSet<int> ignore, float minUp, float climbOut, bool skipMovingBodies, out RaycastHit best) =>
-            World.Cast(top, Vector3.down, reach, 0, 0, ignore, out best) && best.normal.y > minUp;
-        public static Rigidbody MovingBody(Collider c) => null;
-        public static bool Moves(Collider c) => false;
+            World.Cast(top, Vector3.down, reach, 0, 0, ignore, out best) && best.normal.y > minUp && !(skipMovingBodies && Moves(best.collider));
+        public static Rigidbody MovingBody(Collider c) => c?.attachedRigidbody;
+        public static bool Moves(Collider c) => MovingBody(c) is not null;
         public static bool Held(Collider c, Vector3 lens, float size, float near) => false;
-        public static void BodyColliders(Rigidbody body, List<Collider> into) => into.Clear();
+        public static void BodyColliders(Rigidbody body, List<Collider> into)
+        {
+            into.Clear();
+            into.AddRange(World.Boxes.FindAll(b => b.attachedRigidbody == body));
+        }
     }
 }
