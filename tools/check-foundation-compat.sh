@@ -29,6 +29,8 @@ bad=0; n=0
 for old in "$W"/old/BepInEx/plugins/Astra/*.dll; do
   name=$(basename "$old"); new="$W/new/BepInEx/plugins/Astra/$name"; n=$((n + 1))
   if [ ! -f "$new" ]; then echo "$name: gone" >&2; bad=1; continue; fi
+  # Not .NET, and nobody's but the foundation's, which asks for its version itself (SharedWalk.Load).
+  if [ "$name" = astra_behaviour.dll ]; then continue; fi
   # Rolls forward to whichever newer .NET is installed.
   said=$(DOTNET_ROLL_FORWARD=Major "$W/tool/apicompat" -l "$old" -r "$new" 2>&1) \
     || { echo "$name:" >&2; echo "$said" >&2; bad=1; }
