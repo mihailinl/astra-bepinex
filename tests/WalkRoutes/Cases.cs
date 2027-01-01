@@ -130,6 +130,7 @@ static class Cases
         internal bool PlayerRides, ModCarries = true;
         internal Her Her;
         internal Action<Walk> Each;
+        internal Func<float, bool> Gone; // (a frame without the player)
         internal Func<Walk, string> Judge;
         internal float Lasts = 20;
 
@@ -150,7 +151,7 @@ static class Cases
     }
 
     /// <summary>Where the follower's own walk is known to do worse; it stays as it is beside the shared one.</summary>
-    static readonly string[] OwnDoesNot = { "a moving floor with the player, who", "the first time, on a narrow beam" };
+    static readonly string[] OwnDoesNot = { "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves" };
 
     static readonly List<(string Name, Func<Walk> Set)> All = new List<(string, Func<Walk>)>
     {
@@ -214,6 +215,32 @@ static class Cases
             World.Cart(-1.2f, 5, 1.2f, 6.5f, 1.2f);
             w.Each = k => k.Go = k.T > 1 && k.T < 9 ? new Vector3(k.Feet.z > 2.5f && k.Feet.z < 3.9f ? 1.9f : k.Feet.z > 7 && k.Feet.x > 0 ? -1.4f : 0, 0, 1.5f) : Vector3.zero;
             w.Judge = k => k.Puts > 0 ? $"put {k.Puts} times" : k.Off > 6.5f ? "not with the player" : null;
+            return w;
+        }),
+        ("a cart on a way round by the game's map", () =>
+        {
+            var w = Level(new[] { -6f, 5, 10, 5.3f });
+            World.Cart(-5.5f, 2, -4, 3.5f, 1.2f);
+            w.Each = k => { if (k.T > 2 && k.Feet.z < 5) k.Feet = new Vector3(0, 0, 7.5f); };
+            w.Judge = k => k.Puts > 0 ? $"put {k.Puts} times" : null;
+            return w;
+        }),
+        ("a truck the physics moves", () =>
+        {
+            // 8 by 2.5 m: nobody leads her round that, it is a wall; the player walks round it.
+            var w = Level();
+            w.Paths = null;
+            World.Cart(-4, 5, 4, 7.5f, 2.5f);
+            w.Each = k => k.Go = k.T < 1 || k.T > 12 ? Vector3.zero : k.Feet.z < 3.5f ? new Vector3(0, 0, 1.6f) : k.Feet.z < 9 && k.Feet.x < 5 ? new Vector3(1.6f, 0, 0) : k.Feet.z < 9 ? new Vector3(0, 0, 1.6f) : k.Feet.x > 0 ? new Vector3(-1.6f, 0, 0) : Vector3.zero;
+            w.Judge = k => k.Puts > 0 ? $"put {k.Puts} times" : null;
+            return w;
+        }),
+        ("the first time, in a tight place, the player lost for a frame now and then", () =>
+        {
+            var w = Closet();
+            w.Lasts = 24;
+            w.Gone = t => t % 5 < Dt;
+            w.Judge = k => k.CameAt < 19 || k.CameAt > 21.5f ? $"there after {k.CameAt:0.0} s" : null;
             return w;
         }),
         ("the first time, in a tight place the player leaves", () =>
@@ -359,6 +386,7 @@ static class Cases
             f.Camera.transform.position = w.Feet + Vector3.up * 1.6f;
             f.Camera.transform.forward = w.Forward;
             f.Player = new PlayerInfo { Feet = w.Feet, Forward = w.Forward, Grounded = true, Height = 1.8f };
+            if (w.Gone != null && w.Gone(w.T)) f.Player = null;
             f.Paths = w.Paths;
             f.Doors = w.Door;
             Time.frameCount++;

@@ -67,6 +67,11 @@ namespace Astra.Unity
         readonly PathCursor leg = new PathCursor();
         float wayAsked, roundAsked, bodiesIn, speed;
         bool bodiesFailed;
+        // A body she was not led round (no free way, or against it already) is a wall to her for a while.
+        const float WallFor = 2;
+        int wallBody, sizedBody;
+        bool sizedFits;
+        float wallIn, sizedIn, waitedAt = -10;
         Vector3 to;
         // Where it left her, on what and how that was turned, and whether you stand on the same.
         Vector3 left, turned, yours;
@@ -139,7 +144,10 @@ namespace Astra.Unity
             bool goesOn = Time.frameCount == lastFrame + 1;
             if (!her.Placed)
             {
-                if (!goesOn || placed)
+                // (a frame or two without you is no new wait)
+                bool anew = placed || Time.unscaledTime - waitedAt > ArriveLaw.GoneFor;
+                waitedAt = Time.unscaledTime;
+                if (anew)
                 {
                     Behaviour.astra_behaviour_gone(b);
                     NewWalk();
@@ -175,6 +183,8 @@ namespace Astra.Unity
                 Ride(f, p, ref facts);
                 Meet(f, ref facts, note);
             }
+            wallIn -= f.DeltaTime;
+            sizedIn -= f.DeltaTime;
             wayAsked += f.DeltaTime;
             roundAsked += f.DeltaTime;
             long asked = 0, began = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -258,7 +268,7 @@ namespace Astra.Unity
             doors.Reset();
             bodies.Reset();
             leg.Clear();
-            wayAsked = roundAsked = bodiesIn = speed = 0;
+            wayAsked = roundAsked = bodiesIn = wallIn = sizedIn = speed = 0;
             to = Vector3.zero;
         }
 
@@ -343,6 +353,11 @@ namespace Astra.Unity
                         foreach (var c in roundCorners) leg.Add(c.x, c.y, c.z);
                         leg.Add(to.x, to.y, to.z);
                     }
+                    else if (bodies.Body != null)
+                    {
+                        wallBody = bodies.Body.GetInstanceID();
+                        wallIn = WallFor;
+                    }
                 }
                 catch (Exception e)
                 {
@@ -400,9 +415,21 @@ namespace Astra.Unity
                 && f.GroundBelow(at + Vector3.up * 1.5f, 3f, out var ground) && Mathf.Abs(ground.point.y - you.y) < 1f;
         }
 
+        /// <summary>A body that moves, and one she is led round.</summary>
+        bool Passes(Collider c, float feetAt)
+        {
+            if (bodiesFailed || !Compat.Moves(c)) return false;
+            int id = c.GetInstanceID();
+            if (wallIn > 0 && id == wallBody) return false;
+            if (sizedIn > 0 && id == sizedBody) return sizedFits;
+            sizedBody = id;
+            sizedIn = BodyRound.CheckEvery;
+            return sizedFits = bodies.Fits(c, feetAt);
+        }
+
         // As the way the player went is looked along (TrailHint): slim, over ground that rises. past: a body the physics
         // moves is no wall, she is led round it (Meet).
-        static bool Clear(FrameContext f, Vector3 a, Vector3 b, bool past)
+        bool Clear(FrameContext f, Vector3 a, Vector3 b, bool past)
         {
             var d = b - a;
             float len = d.magnitude;
@@ -410,7 +437,7 @@ namespace Astra.Unity
             for (float up = StepUp; up < StepUp + 2 * Lift; up += Lift)
             {
                 if (!f.CapsuleCast(a + Vector3.up * (up + Slim), a + Vector3.up * (Height - Slim), Slim, d / len, len, out var hit)) return true;
-                if (hit.normal.y <= 0.5f) return past && Compat.Moves(hit.collider);
+                if (hit.normal.y <= 0.5f) return past && Passes(hit.collider, a.y);
             }
             return true;
         }
