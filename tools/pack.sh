@@ -89,10 +89,10 @@ walk_sources() {
   if [ -z "${ASTRA_RESHADE_DIR:-}" ]; then
     if ! git -C "$WALK" cat-file -e "$WALK_COMMIT^{commit}" 2> /dev/null; then
       rm -rf "$WALK"
-      git init -q "$WALK" && git -C "$WALK" remote add origin "$WALK_REPO" && git -C "$WALK" fetch -q --depth 1 --filter=blob:none origin "$WALK_COMMIT" || { echo "$WALK_REPO has no $WALK_COMMIT, or no network"; return 1; }
+      git init -q "$WALK" && git -C "$WALK" fetch -q --depth 1 "$WALK_REPO" "$WALK_COMMIT" || { echo "$WALK_REPO has no $WALK_COMMIT, or no network"; return 1; }
     fi
     git -C "$WALK" -c core.autocrlf=false checkout -q -f "$WALK_COMMIT" -- $WALK_SOURCES || return 1
-  elif [[ "$REQUIRE" == *" walk "* ]] && ! { git -C "$WALK" diff --quiet "$WALK_COMMIT" -- $WALK_SOURCES \
+  elif [[ "$REQUIRE" == *" walk "* ]] && ! { git -C "$WALK" diff --quiet "$WALK_COMMIT" -- $WALK_SOURCES 2> /dev/null \
       && [ -z "$(git -C "$WALK" status --porcelain -- $WALK_SOURCES)" ]; }; then
     echo "ASTRA_RESHADE_DIR's $WALK_SOURCES are not commit $WALK_COMMIT's"; return 1
   fi
