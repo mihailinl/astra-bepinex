@@ -15,13 +15,13 @@ namespace Astra.Unity
         internal const string Lib = "astra_behaviour";
         const CallingConvention C = CallingConvention.Cdecl;
         [StructLayout(LayoutKind.Sequential)] internal struct Game { public double Keep, FollowStart, RoamRadius, TopSpeed, RunOff, Calm, Jog, Over, Teleport, Behind, Aside; public uint SpotEvery, WayEvery, Chance, Waits; }
-        [StructLayout(LayoutKind.Sequential)] internal struct Facts { public double Dt, Clock, X, Y, Z, Yaw, Ground, Size, OwnSize; public int Seen, OffGround, HasMap, Floorless, Held, Barred; public double HoldX, HoldY; public int Carried, Pad; public double FloorX, FloorY, FloorZ, FloorYaw; }
-        [StructLayout(LayoutKind.Sequential)] internal struct Question { public int Number, What, ByMap, Walks; public double X, Y, Z, ToX, ToY, ToZ; }
-        [StructLayout(LayoutKind.Sequential)] internal struct Answer { public int Number, Says; public double X, Y, Left; }
-        [StructLayout(LayoutKind.Sequential)] internal struct Want { public int Moves, Put; public double X, Y, Z, StepX, StepY; }
+        [StructLayout(LayoutKind.Sequential)] internal struct Facts { public double Dt, Clock, X, Y, Z, Yaw, Ground, Size, OwnSize; public int Seen, OffGround, HasMap, Floorless, Held, Barred; public double HoldX, HoldY; public int Carried, Pad; public double FloorX, FloorY, FloorZ, FloorYaw; public int Rests, Waves, Busy, HasEye; public double EyeX, EyeY, EyeZ, View, Tilt, HalfTall, HalfWide, Haste; public int Only, Pad2; }
+        [StructLayout(LayoutKind.Sequential)] internal struct Question { public int Number, What, ByMap, Walks; public double X, Y, Z, ToX, ToY, ToZ; public int Line, Pad; }
+        [StructLayout(LayoutKind.Sequential)] internal struct Answer { public int Number, Says; public double X, Y, Left, Z; }
+        [StructLayout(LayoutKind.Sequential)] internal struct Want { public int Moves, Put; public double X, Y, Z, StepX, StepY; public int Rests, Pad; }
         [StructLayout(LayoutKind.Sequential)] internal struct Went { public double X, Y, Z; }
         [StructLayout(LayoutKind.Sequential)] internal struct Stride { public double X, Y, Z, Yaw, Vx, Vy; }
-        [StructLayout(LayoutKind.Sequential)] internal struct Her { public double X, Y, Z, Yaw, Vx, Vy, Speed; public int Placed, Mode, Vanished, Appeared, Settled, Pad; public double ToX, ToY; }
+        [StructLayout(LayoutKind.Sequential)] internal struct Her { public double X, Y, Z, Yaw, Vx, Vy, Speed; public int Placed, Mode, Vanished, Appeared, Settled, Pad; public double ToX, ToY; public int Said0, Said1, Said2, Said3; }
         [DllImport(Lib, CallingConvention = C)] internal static extern int astra_behaviour_version();
         [DllImport(Lib, CallingConvention = C)] internal static extern IntPtr astra_behaviour_new(ref Game game);
         [DllImport(Lib, CallingConvention = C)] internal static extern void astra_behaviour_free(IntPtr b);
@@ -41,12 +41,14 @@ namespace Astra.Unity
     /// its walls and over its ground. The game's doors (<see cref="DoorWay"/>) and the bodies its physics moves
     /// (<see cref="BodyRound"/>) are met here: the library hears where she is to stand or to pass.
     /// Only where that library lies beside the foundation (<see cref="Load"/>); <see cref="FollowBrain"/> keeps what it does
-    /// not have yet: her rests, her stream, waiting on a mod's word.
+    /// not have yet: her stream, waiting on a mod's word.
     /// </summary>
     sealed class SharedWalk : IDisposable
     {
         const float Radius = 0.25f, Slim = 0.2f, Height = 1.6f, StepUp = FootingLaw.StepUp, Skin = 0.02f, Lift = 0.5f;
-        const int Knows = 1, Free = 2, Clears = 4, Leads = 5, Stands = 0, Follows = 1, Version = 2;
+        const int Knows = 1, Free = 2, Clears = 4, Leads = 5, Line = 6, Stands = 0, Follows = 1, Version = 3;
+        // A line's: what she can stand on, anything solid, a wall that stays.
+        const int Floor = 0, Wall = 2;
 
         readonly Footing feet = new Footing { HoldWithoutGround = false };
         readonly Behaviour.Question[] q = new Behaviour.Question[Most];
@@ -54,6 +56,15 @@ namespace Astra.Unity
         /// <summary>Questions answered at a time; what was asked, for the log and the route test.</summary>
         internal static int Most = 1;
         internal long Asked, Rounds, MostAsked;
+        /// <summary>To try her rests: her waits this many times shorter, and one of <see cref="Rests"/> alone (from 1).</summary>
+        internal double Haste = 1;
+        internal int Only;
+        /// <summary>The frames she looked for a place to rest in: lines in one at most, and the longest of them, ms.</summary>
+        internal int MostLines;
+        internal double SlowestLook;
+        /// <summary>The library's words for her body, from 1 on.</summary>
+        internal static readonly string[] Rests = { RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean, RestLaw.Camera, RestLaw.Play, RestLaw.End, RestLaw.Back };
+        const int Play = 6;
 
         IntPtr b;
         Behaviour.Game game;
@@ -80,6 +91,9 @@ namespace Astra.Unity
         uint chance;
         float tellIn;
         double slowest;
+        // Told to sit down and not yet to get up, through which cues; and how far she is with a rest (Want.Rests).
+        Cues sits;
+        int rests, lines;
 
         /// <summary>The library is in <paramref name="folder"/> and is one this knows.</summary>
         internal static bool Load(string folder, Action<string> note)
@@ -106,8 +120,18 @@ namespace Astra.Unity
 
         internal SharedWalk(uint chance = 0) => this.chance = chance != 0 ? chance : (uint)Environment.TickCount | 1;
 
+        /// <summary>She is told to get up, once, when she sits: another has her from here on, or she is gone. What the
+        /// library ends itself it says itself.</summary>
+        internal void StandUp()
+        {
+            sits?.Trigger(RestLaw.End);
+            sits = null;
+            rests = 0;
+        }
+
         public void Dispose()
         {
+            StandUp();
             if (b != IntPtr.Zero) Behaviour.astra_behaviour_free(b);
             b = IntPtr.Zero;
         }
@@ -149,14 +173,17 @@ namespace Astra.Unity
                 waitedAt = Time.unscaledTime;
                 if (anew)
                 {
+                    StandUp();
                     Behaviour.astra_behaviour_gone(b);
                     NewWalk();
                     carrier = 0;
                     note?.Invoke("shared walk: she is not here yet, and comes when there is room for her");
                 }
             }
-            else if (!goesOn || !placed)
+            // (what she sat on is gone)
+            else if (!goesOn || !placed || (sits != null && feet.AirTime > 0.2f))
             {
+                StandUp();
                 var v = Gait.Moving(f).Velocity;
                 var at = her.Position;
                 var stride = new Behaviour.Stride { X = at.z, Y = -at.x, Z = at.y, Yaw = Yaw(her.Facing), Vx = v.z, Vy = -v.x };
@@ -178,6 +205,7 @@ namespace Astra.Unity
                 Size = f.Scale / unit, OwnSize = unit, Seen = 1, OffGround = p.Grounded ? 0 : 1, HasMap = f.Paths != null ? 1 : 0,
                 Floorless = her.Placed || f.GroundBelow(p.Feet + Vector3.up * 0.5f, 3f, out _) ? 0 : 1,
             };
+            Looks(f, ref facts);
             if (her.Placed)
             {
                 Ride(f, p, ref facts);
@@ -187,18 +215,26 @@ namespace Astra.Unity
             sizedIn -= f.DeltaTime;
             wayAsked += f.DeltaTime;
             roundAsked += f.DeltaTime;
+            lines = 0;
             long asked = 0, began = System.Diagnostics.Stopwatch.GetTimestamp();
             for (int n; (n = Behaviour.astra_behaviour_ask(b, ref facts, q, Most)) > 0; asked += n, Rounds++)
             {
-                for (int i = 0; i < n; i++) a[i] = q[i].What == Leads ? Way(f, p.Feet, q[i], note)
+                for (int i = 0; i < n; i++) a[i] = q[i].What == Leads ? Way(f, p.Feet, q[i], note) : q[i].What == Line ? Along(f, q[i])
                     : new Behaviour.Answer { Number = q[i].Number, Says = Says(f, p.Feet, q[i]) ? 1 : 0 };
                 Behaviour.astra_behaviour_answer(b, a, n);
             }
-            slowest = Math.Max(slowest, (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+            double took = (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            slowest = Math.Max(slowest, took);
+            if (lines > 0)
+            {
+                MostLines = Math.Max(MostLines, lines);
+                SlowestLook = Math.Max(SlowestLook, took);
+            }
             Asked += asked;
             MostAsked = Math.Max(MostAsked, asked);
 
             Behaviour.astra_behaviour_think(b, out var want);
+            rests = want.Rests;
             if (want.Put != 0)
             {
                 feet.Reset();
@@ -211,6 +247,8 @@ namespace Astra.Unity
                 her.Airborne = false;
                 her.Cut();
             }
+            // At her place of rest: a step back to the wall, which is looked at already.
+            else if (want.Moves != 0 && rests == 2) her.Position += Here(want.StepX, want.StepY, 0);
             else if (want.Moves != 0)
             {
                 var wanted = Here(want.StepX, want.StepY, 0);
@@ -235,6 +273,10 @@ namespace Astra.Unity
             var went = new Behaviour.Went { X = stood.z, Y = -stood.x, Z = stood.y };
             Behaviour.astra_behaviour_moved(b, ref went, out var now);
             placed = her.Placed = now.Placed != 0;
+            Say(f, now.Said0, note);
+            Say(f, now.Said1, note);
+            Say(f, now.Said2, note);
+            Say(f, now.Said3, note);
             left = stood;
             yours = p.Feet;
             if (!placed) return;
@@ -255,9 +297,58 @@ namespace Astra.Unity
             mode = now.Mode;
             if (note == null || (tellIn -= f.DeltaTime) > 0) return;
             tellIn = 5;
-            note($"shared walk: {Says(mode)}, you {Flat(p.Feet - stood):0.0} away, {now.Speed:0.0} units/s; {MostAsked} questions and {slowest:0.0} ms in a frame at most");
-            MostAsked = 0;
-            slowest = 0;
+            note($"shared walk: {Says(mode)}, you {Flat(p.Feet - stood):0.0} away, {now.Speed:0.0} units/s; {MostAsked} questions and {slowest:0.0} ms in a frame at most{(MostLines > 0 ? $"; {MostLines} lines and {SlowestLook:0.00} ms looking for a place to rest" : "")}");
+            MostAsked = MostLines = 0;
+            slowest = SlowestLook = 0;
+        }
+
+        /// <summary>What her rests go by: whether her engine has them, and your lens with its picture as it is drawn (a game
+        /// may set that by hand, past Camera.fieldOfView).</summary>
+        void Looks(FrameContext f, ref Behaviour.Facts facts)
+        {
+            facts.Rests = f.CanRest ? 1 : 0;
+            facts.Waves = f.CanWave ? 1 : 0;
+            facts.Haste = Haste;
+            facts.Only = Only;
+            var lens = f.Camera.transform;
+            var at = lens.position;
+            var ahead = lens.forward.normalized;
+            facts.HasEye = 2; // (no line meets you: f.Ignore)
+            facts.EyeX = at.z;
+            facts.EyeY = -at.x;
+            facts.EyeZ = at.y;
+            facts.View = Yaw(ahead);
+            facts.Tilt = Mathf.Asin(Mathf.Clamp(ahead.y, -1, 1)) * Mathf.Rad2Deg;
+            if (f.Camera.orthographic) return;
+            var drawn = f.Camera.projectionMatrix;
+            if (Mathf.Abs(drawn.m11) > 1e-3f) facts.HalfTall = Mathf.Atan(1 / Mathf.Abs(drawn.m11)) * Mathf.Rad2Deg * RestLaw.LensPart;
+            if (Mathf.Abs(drawn.m00) > 1e-3f) facts.HalfWide = Mathf.Atan(1 / Mathf.Abs(drawn.m00)) * Mathf.Rad2Deg;
+        }
+
+        void Say(FrameContext f, int said, Action<string> note)
+        {
+            if (said < 1 || said > Rests.Length) return;
+            f.Cues.Trigger(Rests[said - 1]);
+            // (a warm-up ends by itself)
+            sits = said < Play ? f.Cues : null;
+            note?.Invoke("shared walk: " + Rests[said - 1]);
+        }
+
+        /// <summary>One line of her search for a place to rest, by what <see cref="WallSpot"/> casts. What you hold before
+        /// your lens is no wall.</summary>
+        Behaviour.Answer Along(FrameContext f, in Behaviour.Question o)
+        {
+            lines++;
+            Vector3 from = Here(o.X, o.Y, o.Z), way = Here(o.ToX, o.ToY, o.ToZ) - from;
+            float far = way.magnitude;
+            var none = new Behaviour.Answer { Number = o.Number };
+            RaycastHit hit;
+            if (o.Line == Floor)
+                return f.SupportBelow(from, far, feet.Radius, out hit) ? new Behaviour.Answer { Number = o.Number, Says = 1, X = o.X, Y = o.Y, Z = hit.point.y } : none;
+            if (far < 1e-4f || !FollowBrain.BlockedPastHeld(f, f.Camera.transform.position,
+                    (HashSet<int> ignore, out RaycastHit met) => Compat.Raycast(from, way / far, far, f.GroundMask, ignore, out met), out hit)) return none;
+            if (o.Line == Wall && (Mathf.Abs(hit.normal.y) > 0.15f || Compat.Moves(hit.collider))) return none;
+            return new Behaviour.Answer { Number = o.Number, Says = 1, X = hit.point.z, Y = -hit.point.x, Z = hit.point.y };
         }
 
         /// <summary>Another way from here on: what was met on the last one is not on this.</summary>
@@ -321,7 +412,7 @@ namespace Astra.Unity
         void Meet(FrameContext f, ref Behaviour.Facts facts, Action<string> note)
         {
             var her = f.Her.Position;
-            if (mode == Stands || to == Vector3.zero)
+            if (mode == Stands || rests == 2 || to == Vector3.zero)
             {
                 doors.Reset();
                 leg.Clear();
@@ -406,13 +497,17 @@ namespace Astra.Unity
         }
 
         /// <summary>A place she may appear at the first time: nothing between it and your chest, ground within a metre of
-        /// your feet's height (<see cref="FrameContext.TrySpotNear"/>'s own rules).</summary>
+        /// your feet's height (<see cref="FrameContext.TrySpotNear"/>'s own rules), and no wall in her.</summary>
         static bool Arrives(FrameContext f, Vector3 you, Vector3 at)
         {
             var way = new Vector3(at.x - you.x, 0, at.z - you.z);
             float far = way.magnitude;
-            return (far < 1e-3f || !f.Raycast(you + Vector3.up * 1.2f, way / far, far, out _))
-                && f.GroundBelow(at + Vector3.up * 1.5f, 3f, out var ground) && Mathf.Abs(ground.point.y - you.y) < 1f;
+            if (far >= 1e-3f && f.Raycast(you + Vector3.up * 1.2f, way / far, far, out _)) return false;
+            if (!f.GroundBelow(at + Vector3.up * 1.5f, 3f, out var ground) || Mathf.Abs(ground.point.y - you.y) >= 1f) return false;
+            // (half in a wall she would walk on through it: a cast that starts in one does not meet it)
+            for (int i = 0; i < 8; i++)
+                if (f.Raycast(ground.point + Vector3.up * 1.2f, Quaternion.AngleAxis(45 * i, Vector3.up) * Vector3.forward, Radius, out _)) return false;
+            return true;
         }
 
         /// <summary>A body that moves, and one she is led round.</summary>

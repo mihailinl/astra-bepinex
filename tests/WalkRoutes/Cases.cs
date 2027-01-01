@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// What docs/walk-routes.json does not have: a path map, doors, a floor that moves, a cart, the first time she comes. Each
+// What docs/walk-routes.json does not have: a path map, doors, a floor that moves, a cart, the first time she comes, her
+// rests while the player is away. Each
 // case is walked by the follower's own walk and by the shared one, with a few chances of hers, and both keep to the same.
 using System;
 using System.Collections.Generic;
@@ -133,10 +134,24 @@ static class Cases
         internal Func<float, bool> Gone; // (a frame without the player)
         internal Func<Walk, string> Judge;
         internal float Lasts = 20;
+        /// <summary>Her engine has her rests, and the wave; where the player looks when not ahead; a mod holds her now.</summary>
+        internal bool Rests, Waves = true, Done;
+        internal Vector3? View;
+        internal Func<Walk, bool> Held;
+        /// <summary>The rests this is about: the walk goes on till one begins (<see cref="SatAt"/>).</summary>
+        internal string[] About = { RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean };
 
         // What came of it.
         internal int Puts, Out, Through;
         internal float CameAt = -1, NearAt = -1, FarthestPlaced, Fastest, OffFloor;
+        internal readonly List<(float T, string Token)> Told = new List<(float, string)>();
+        internal float SatAt = -1, Turned, Look;
+        internal int Lines, Casts;
+        internal string Kind;
+        internal Vector3 Sat, Faced;
+        internal int Count(string token) => Told.Count(x => x.Token == token);
+        /// <summary>When she was told so, after she sat; -1: never.</summary>
+        internal float Then(string token) => Told.Where(x => x.T > SatAt && x.Token == token).Select(x => x.T).DefaultIfEmpty(-1).First();
         internal float Off => Flat(Feet - Her.Position);
         internal bool On => Floor is not null && Flat(Her.Position - Floor.position) < FloorRadius;
     }
@@ -151,7 +166,7 @@ static class Cases
     }
 
     /// <summary>Where the follower's own walk is known to do worse; it stays as it is beside the shared one.</summary>
-    static readonly string[] OwnDoesNot = { "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves" };
+    static readonly string[] OwnDoesNot = { "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves", "rest: on a moving floor", "rest: a drop near" };
 
     static readonly List<(string Name, Func<Walk> Set)> All = new List<(string, Func<Walk>)>
     {
@@ -288,6 +303,134 @@ static class Cases
         }),
     };
 
+    static readonly string[] Lasting = { RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean, RestLaw.Camera };
+
+    /// <summary>The player stands till she rests, and then it goes by <paramref name="then"/>: seconds since.</summary>
+    static Walk Away(Action<Walk, float> then, Func<Walk, string> judge, float after = 30, params float[][] walls)
+    {
+        var w = Level(walls);
+        w.Rests = true;
+        w.Lasts = 3000;
+        w.Each = k =>
+        {
+            if (k.SatAt < 0) return;
+            then?.Invoke(k, k.T - k.SatAt);
+            k.Done = k.T - k.SatAt > after;
+        };
+        w.Judge = k =>
+        {
+            if (k.SatAt < 0) return "never rested";
+            if (k.SatAt < RestLaw.After) return $"rested after {k.SatAt:0} s";
+            if (k.Puts > 0) return $"put {k.Puts} times";
+            if (k.Fastest > 6) return $"{k.Fastest:0.0} m/s";
+            if (k.Turned > 8) return $"turned {k.Turned:0} degrees in a frame";
+            // (each rest ends once: by its end or by the wave)
+            bool down = false;
+            foreach (var (_, token) in k.Told)
+            {
+                if (Lasting.Contains(token))
+                {
+                    if (down) return "sat down twice over";
+                    down = true;
+                }
+                else if (token == RestLaw.End || token == RestLaw.Back) down = false;
+            }
+            return judge(k);
+        };
+        return w;
+    }
+
+    /// <summary>Looked away from, standing, she gets up and comes into the picture, but not at once.</summary>
+    const float LooksOff = 11;
+
+    static string UpIn(Walk k, float at, float within)
+    {
+        float up = k.Then(RestLaw.End);
+        return up < 0 ? "never got up" : up < k.SatAt + at - 0.05f ? $"got up {up - k.SatAt:0.0} s after she sat" : up > k.SatAt + at + within ? $"got up only {up - k.SatAt - at:0.0} s after" : null;
+    }
+
+    static readonly List<(string Name, Func<Walk> Set)> Resting = new List<(string, Func<Walk>)>
+    {
+        ("rest: open floor, the player looks away", () => Away((k, s) => k.View = s > 5 ? Vector3.right : (Vector3?)null,
+            k => k.Kind != RestLaw.Floor && k.Kind != RestLaw.Lie ? "by a wall where there is none" : UpIn(k, 5, LooksOff))),
+        ("rest: the player runs off", () => Away((k, s) => k.Go = s > 5 && s < 11 ? new Vector3(0, 0, 4) : Vector3.zero, k => UpIn(k, 5, 1.5f), 25)),
+        ("rest: its time is over", () => Away(null, k => UpIn(k, RestLaw.Shortest, RestLaw.Longest - RestLaw.Shortest + 1), 150)),
+        ("rest: a wall near", () => Away((k, s) => k.View = s > 5 ? Vector3.right : (Vector3?)null, k =>
+        {
+            if (k.Kind != RestLaw.Wall && k.Kind != RestLaw.Lean) return UpIn(k, 5, LooksOff);
+            float off = 6 - k.Sat.z;
+            return Math.Abs(off - RestLaw.WallBack) > 0.03f ? $"{off:0.00} from the wall" : Vector3.Angle(k.Faced, new Vector3(0, 0, -1)) > 3 ? "not with her back to it" : UpIn(k, 5, LooksOff);
+        }, 30, new[] { -8f, 6, 8, 6.3f })),
+        ("rest: a drop near", () =>
+        {
+            var w = Away((k, s) => k.View = s > 5 ? Vector3.right : (Vector3?)null, k =>
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    var at = k.Sat + new Vector3(Mathf.Cos(i * Mathf.PI / 8), 0, Mathf.Sin(i * Mathf.PI / 8)) * 0.3f;
+                    if (float.IsNaN(World.Height(at.x, at.z))) return "sat at the very edge";
+                }
+                return k.OffFloor > 0 ? "over the drop" : UpIn(k, 5, LooksOff);
+            });
+            World.Height = (x, z) => x > 2.2f || z > 3.2f ? float.NaN : 0;
+            return w;
+        }),
+        ("rest: room only behind the player", () =>
+        {
+            // Their nose to a wall: where they would not see her she does not sit.
+            var w = Away(null, null, 1, new[] { -8f, 0.7f, 8, 1f }, new[] { -8f, -9, 8, -8.7f });
+            w.Lasts = 900;
+            w.Judge = k => k.SatAt >= 0 ? "sat where the player does not see her" : k.Puts > 0 ? $"put {k.Puts} times" : null;
+            return w;
+        }),
+        ("rest: before the lens, the player is back: she waves", () => Visit(true)),
+        ("rest: before the lens, an engine with no wave", () => Visit(false)),
+        ("rest: a mod holds her as she sits, and lets her go", () =>
+        {
+            var w = Away(null, k =>
+            {
+                if (UpIn(k, 5, 0.1f) is string wrong) return wrong;
+                if (k.Told.Any(x => x.T > k.SatAt + 5.1f && x.T < k.SatAt + 9)) return "told something while a mod had her";
+                return k.Told.Count(x => x.T > k.SatAt && x.T < k.SatAt + 9) != 1 ? "got up more than once" : null;
+            }, 400);
+            w.Held = k => k.SatAt >= 0 && k.T > k.SatAt + 5 && k.T < k.SatAt + 9;
+            return w;
+        }),
+        ("rest: on a moving floor with the player", () =>
+        {
+            var w = Away(null, k => k.OffFloor > 0 ? $"off it for {k.OffFloor:0.0} s" : UpIn(k, RestLaw.Shortest, RestLaw.Longest - RestLaw.Shortest + 1), 150);
+            w.Paths = null;
+            w.PlayerRides = true;
+            w.Floor = new Transform();
+            w.FloorRadius = 9;
+            w.FloorGoes = new Vector3(2, 0, 1);
+            var deck = new Collider { name = "deck", transform = w.Floor };
+            World.Under = (x, z) => w.On && Flat(new Vector3(x, 0, z) - w.Floor.position) < w.FloorRadius ? deck : null;
+            return w;
+        }),
+        ("rest: an engine without them", () =>
+        {
+            var w = Level();
+            w.Lasts = 600;
+            w.Judge = k => k.Told.Count > 0 ? "told to " + k.Told[0].Token : null;
+            return w;
+        }),
+    };
+
+    static Walk Visit(bool waves)
+    {
+        var w = Away((k, s) => k.View = s > 5 ? Quaternion.AngleAxis(12, Vector3.up) * Vector3.forward : (Vector3?)null, k =>
+        {
+            float there = Flat(k.Sat - k.Feet);
+            float end = k.Then(waves ? RestLaw.Back : RestLaw.End) - k.SatAt;
+            return there > RestLaw.Knocks ? $"{there:0.00} off the lens" : Vector3.Angle(k.Faced, new Vector3(0, 0, -1)) > 5 ? "not facing it"
+                : end < 4.9f || end > 5.1f ? $"{(waves ? "waved" : "left")} after {end:0.0} s" : k.Off < 1 ? "still at the lens" : null;
+        });
+        w.About = new[] { RestLaw.Camera };
+        w.Waves = waves;
+        return w;
+    }
+
     static Walk Doors(bool locked)
     {
         // A wall along x with a door in it; the player is through it (it shut behind them).
@@ -319,7 +462,7 @@ static class Cases
     {
         if (!SharedWalk.Load(library, Console.WriteLine)) return 1;
         int bad = 0;
-        foreach (var (name, set) in All)
+        foreach (var (name, set) in All.Concat(Resting))
         {
             if (one != null && !name.Contains(one)) continue;
             foreach (bool shared in new[] { false, true })
@@ -341,12 +484,21 @@ static class Cases
                 }
                 bool known = !shared && OwnDoesNot.Any(name.StartsWith);
                 string came = walks.All(w => w.NearAt >= 0) ? $"with the player at {walks.Average(w => w.NearAt):0.0} s" : "not always with the player";
-                Console.WriteLine($"{(wrong == null ? "ok  " : known ? "known" : "FAIL")} {name} | {(shared ? "shared" : "own")} | there at {walks.Min(w => w.CameAt):0.0} to {walks.Max(w => w.CameAt):0.0} s, {came}, farthest {walks.Max(w => w.FarthestPlaced):0.0} m, puts {walks.Min(w => w.Puts)} to {walks.Max(w => w.Puts)}{(wrong == null ? "" : $" | {wrongs} of {Seeds}: {wrong}")}");
+                Console.WriteLine($"{(wrong == null ? "ok  " : known ? "known" : "FAIL")} {name} | {(shared ? "shared" : "own")} | there at {walks.Min(w => w.CameAt):0.0} to {walks.Max(w => w.CameAt):0.0} s, {came}, farthest {walks.Max(w => w.FarthestPlaced):0.0} m, puts {walks.Min(w => w.Puts)} to {walks.Max(w => w.Puts)}{(wrong == null ? "" : $" | {wrongs} of {Seeds}: {wrong}")}{Told(walks, shared)}");
                 if (wrong != null && !known) bad++;
             }
         }
         Console.WriteLine($"walk cases: {bad} bad");
         return bad > 0 ? 1 : 0;
+    }
+
+    /// <summary>What rests she took first, when, and the longest frame she looked for room in.</summary>
+    static string Told(List<Walk> walks, bool shared)
+    {
+        var sat = walks.Where(w => w.SatAt >= 0).ToList();
+        if (sat.Count == 0) return "";
+        return $" | rests {string.Join(", ", sat.GroupBy(w => w.Kind).OrderBy(g => g.Key).Select(g => $"{g.Key.Substring(5)} {g.Count()}"))}, first after {sat.Min(w => w.SatAt):0} to {sat.Max(w => w.SatAt):0} s"
+            + $", {walks.Max(w => w.Casts)} casts in a frame at most" + (shared ? $", {walks.Max(w => w.Lines)} of them for room to rest, {walks.Skip(1).Max(w => w.Look):0.00} ms" : "");
     }
 
     static void Go(Walk w, bool shared, int seed, bool say)
@@ -361,12 +513,14 @@ static class Cases
         {
             DeltaTime = Dt, Camera = new Camera(), GroundMask = -1, Ignore = new HashSet<int>(), Default = brain, Trail = trail,
             Follow = new FollowSettings { KeepDistance = 1.6f, FollowStart = 3.5f, TeleportDistance = 30, MaxSpeed = 7, RoamRadius = 5 },
+            CanRest = w.Rests, CanWave = w.Waves,
         };
+        f.HoldImpl = brain.Hold;
         using var walk = shared ? new SharedWalk((uint)seed * 2654435761u) : null;
         brain.Shared = walk;
         var watch = new WallWatch();
         bool jumped = true;
-        for (; w.T < w.Lasts; w.T += Dt)
+        for (; w.T < w.Lasts && !w.Done; w.T += Dt)
         {
             var before = w.Feet;
             w.Each?.Invoke(w);
@@ -384,7 +538,7 @@ static class Cases
             w.Feet += w.Go * Dt;
             if (w.Go.sqrMagnitude > 0.01f) w.Forward = w.Go.normalized;
             f.Camera.transform.position = w.Feet + Vector3.up * 1.6f;
-            f.Camera.transform.forward = w.Forward;
+            f.Camera.transform.forward = w.View ?? w.Forward;
             f.Player = new PlayerInfo { Feet = w.Feet, Forward = w.Forward, Grounded = true, Height = 1.8f };
             if (w.Gone != null && w.Gone(w.T)) f.Player = null;
             f.Paths = w.Paths;
@@ -395,7 +549,11 @@ static class Cases
             bool was = her.Placed;
             var at = her.Position + f.Carried;
             if (w.ModCarries) her.Position = at;
-            brain.Step(f);
+            var faced = her.Facing;
+            long casts = World.Casts;
+            if (w.Held != null && w.Held(w)) f.Hold(w.Feet);
+            else brain.Step(f);
+            w.Casts = Math.Max(w.Casts, (int)(World.Casts - casts));
             f.Paths = w.Paths;
             bool cut = her.cut;
             her.cut = false;
@@ -410,12 +568,14 @@ static class Cases
                     watch.Step(f, at, null);
                     w.Through += watch.Through - seen;
                     w.Fastest = Mathf.Max(w.Fastest, step.magnitude);
+                    w.Turned = Mathf.Max(w.Turned, Vector3.Angle(faced, her.Facing));
                 }
                 if (w.CameAt < 0) w.CameAt = w.T;
                 if (!jumped) w.FarthestPlaced = Mathf.Max(w.FarthestPlaced, w.Off);
                 if (w.Off > 6) w.NearAt = -1;
                 else if (w.NearAt < 0 && w.Off < 4) w.NearAt = w.T;
-                if (w.Floor is not null && w.PlayerRides && !w.On) w.OffFloor += Dt;
+                // (the ground round it is as high: her shoulder over its rim for a frame is no fall)
+                if (w.Floor is not null && w.PlayerRides && Flat(her.Position - w.Floor.position) > w.FloorRadius + 0.1f) w.OffFloor += Dt;
                 if (World.Height != null && float.IsNaN(World.Height(her.Position.x, her.Position.z))) w.OffFloor += Dt;
             }
             // A mod says what she stands on.
@@ -424,8 +584,23 @@ static class Cases
             {
                 if (cue.Contains("teleport_in") && (was || w.Puts > 0 || w.T > 5 && w.Out == 0 && w.Feet.z > 100)) w.Puts++;
                 if (cue.Contains("teleport_out")) w.Out++;
+                foreach (string token in SharedWalk.Rests)
+                {
+                    if (!cue.Contains(token)) continue;
+                    w.Told.Add((w.T, token));
+                    if (w.SatAt >= 0 || !w.About.Contains(token)) continue;
+                    w.SatAt = w.T;
+                    w.Kind = token;
+                    w.Sat = her.Position;
+                    w.Faced = her.Facing;
+                }
             }
             cues.Pending.Clear();
+        }
+        if (shared)
+        {
+            w.Lines = walk.MostLines;
+            w.Look = (float)walk.SlowestLook;
         }
     }
 }
