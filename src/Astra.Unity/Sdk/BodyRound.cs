@@ -109,6 +109,14 @@ namespace Astra.Sdk
             return false;
         }
 
+        /// <summary>A body of that size she is led round here; past it, it is a wall to her.</summary>
+        internal bool Fits(Collider c, float feet)
+        {
+            var body = Astra.Unity.Compat.MovingBody(c);
+            return body != null && Box(body, feet + (Feet ?? DefaultFeet).StepUp, feet + Height, out var box)
+                && box.Hx <= RoundLaw.Largest && box.Hz <= RoundLaw.Largest;
+        }
+
         void Forget()
         {
             lastBody = 0;

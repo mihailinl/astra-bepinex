@@ -148,11 +148,13 @@ namespace Astra.Unity
                 frame.HoldImpl = follow.Hold;
                 frame.HaltImpl = follow.Halt;
                 follow.Note = m => log.LogInfo("follow: " + m);
-                string profile = ProfileDir();
-                if (profile != null && SharedWalk.Load(System.IO.Path.Combine(profile, "BepInEx", "plugins", "Astra"), m => log.LogWarning(m)))
+                string profile = ProfileDir(), library = profile == null ? null : System.IO.Path.Combine(profile, "BepInEx", "plugins", "Astra");
+                if (library != null && SharedWalk.IsIn(library))
                 {
-                    if (settings.WalksShared()) follow.Shared = new SharedWalk();
-                    log.LogInfo("the walk every game shares is here" + (follow.Shared == null ? ", switched off" : ": she walks by it"));
+                    // (switched off it is not loaded either)
+                    bool on = settings.WalksShared();
+                    if (on && SharedWalk.Load(library, m => log.LogWarning(m))) follow.Shared = new SharedWalk();
+                    if (!on || follow.Shared != null) log.LogInfo("the walk every game shares is here" + (on ? ": she walks by it" : ", switched off"));
                 }
                 if (!string.IsNullOrEmpty(settings.Toggle.Value))
                 {

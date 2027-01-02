@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Walks the stock follower along the routes tools/walk_routes.py --plain wrote and says where she was, twenty times a
 // second: "route seed t player-x player-y her-x her-y puts". tools/walk_routes.py judges it.
-//   WalkRoutes <routes.txt> <trace.txt> [seeds] [core|mod|ownmod] [questions at a time] [the library's folder]
+//   WalkRoutes <routes.txt> <trace.txt> [seeds] [core|mod|ownmod] [questions at a time] [the library's folder] [questions a frame]
 // core: by the shared walk (its library beside this program); mod: ...and every few seconds a mod has her for a while;
 // ownmod: the same with the follower's own walk.
+//   WalkRoutes cases <the library's folder> [case]
+// what the routes do not have, each by the follower's own walk and by the shared one (Cases.cs).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -28,6 +30,7 @@ static class Program
     static int Main(string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        if (args[0] == "cases") return Cases.Run(args[1], args.Length > 2 ? args[2] : null);
         var routes = new List<Route>();
         foreach (string line in File.ReadAllLines(args[0]))
         {
@@ -44,6 +47,7 @@ static class Program
         if (args.Length > 4) SharedWalk.Most = int.Parse(args[4]);
         // Windows: from its own folder, as in a game's profile.
         if (core && args.Length > 5 && !SharedWalk.Load(args[5], Console.WriteLine)) return 1;
+        if (args.Length > 6) SharedWalk.AFrame = int.Parse(args[6]);
         if (!WatchSees()) return 1;
         using var to = new StreamWriter(args[1]) { NewLine = "\n" };
         for (int r = 0; r < routes.Count; r++)
