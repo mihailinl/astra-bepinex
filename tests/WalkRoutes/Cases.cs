@@ -171,7 +171,7 @@ static class Cases
     }
 
     /// <summary>Where the follower's own walk is known to do worse; it stays as it is beside the shared one.</summary>
-    static readonly string[] OwnDoesNot = { "the player climbs on a roof", "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves", "rest: on a moving floor", "rest: a drop near", "rest: the game is paused" };
+    static readonly string[] OwnDoesNot = { "the player climbs on a roof", "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves", "rest: on a moving floor", "the ground ends: ", "rest: a drop near", "rest: the game is paused" };
 
     static readonly List<(string Name, Func<Walk> Set)> All = new List<(string, Func<Walk>)>
     {
@@ -416,6 +416,45 @@ static class Cases
         return w;
     }
 
+    /// <summary>Ground that ends beside the player's way, which goes along z at x = 0: how far it goes on to each side there
+    /// (left, right). Before and after it there is ground everywhere.</summary>
+    static readonly (string Name, Func<float, (float Left, float Right)> Ground)[] Edges =
+    {
+        ("a path with a drop on the right", z => (9, 0.8f)),
+        ("a path with a drop on the left", z => (0.8f, 9)),
+        ("a ridge", z => (0.5f, 0.5f)),
+        ("a bridge", z => (1, 1)),
+        ("a ragged edge", z => (9, z % 2.4f < 1.2f ? 0.6f : 3)),
+        ("a drop that changes sides", z => z % 12 < 6 ? (9, 0.6f) : (0.6f, 9)),
+    };
+
+    /// <summary>The player walks along such an edge, stands on it a while, and goes on to where the ground is wide again.</summary>
+    static IEnumerable<(string Name, Func<Walk> Set)> Ledges()
+    {
+        foreach (var (name, ground) in Edges)
+            foreach (float pace in new[] { 1.5f, 4 })
+                foreach (float size in new[] { 1f, 2 })
+                    yield return ($"the ground ends: {name}, the player at {pace} m/s, she {size * 100:0} %", () =>
+                    {
+                        const float from = 6, to = 54;
+                        var w = Level();
+                        w.Paths = null;
+                        w.Size = size;
+                        float half = (to - from) / 2 / pace, stands = 12;
+                        World.Height = (x, z) =>
+                        {
+                            if (z < from || z > to) return 0;
+                            var (left, right) = ground(z);
+                            return x >= -left && x <= right ? 0 : float.NaN;
+                        };
+                        float first = 2 + from / pace + half, lasts = first + stands + half + 4 / pace;
+                        w.Lasts = lasts + 8;
+                        w.Each = k => k.Go = k.T > 2 && k.T < first || k.T > first + stands && k.T < lasts ? new Vector3(0, 0, pace) : Vector3.zero;
+                        w.Judge = k => k.OffFloor > 0 ? $"over the drop for {k.OffFloor:0.00} s" : k.Puts > 0 ? $"put {k.Puts} times" : null;
+                        return w;
+                    });
+    }
+
     static readonly string[] Lasting = { RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean, RestLaw.Camera };
 
     /// <summary>The player stands till she rests, and then it goes by <paramref name="then"/>: seconds since.</summary>
@@ -581,7 +620,7 @@ static class Cases
     {
         if (!SharedWalk.Load(library, Console.WriteLine)) return 1;
         int bad = 0;
-        foreach (var (name, set) in All.Concat(Settings).Concat(Resting))
+        foreach (var (name, set) in All.Concat(Settings).Concat(Ledges()).Concat(Resting))
         {
             if (one != null && !name.Contains(one)) continue;
             foreach (bool shared in new[] { false, true })
@@ -596,7 +635,7 @@ static class Cases
                     var w = set();
                     Go(w, shared, seed, one != null && seed == 1);
                     walks.Add(w);
-                    string why = w.Judge(w) ?? (w.Off > 6.5f ? $"{w.Off:0.0} from the player at the end" : null) ?? (w.Through > 0 ? $"{w.Through} steps through a wall" : null);
+                    string why = w.Judge(w) ?? (w.Off > Math.Max(6.5f, 3.75f * w.Size) ? $"{w.Off:0.0} from the player at the end" : null) ?? (w.Through > 0 ? $"{w.Through} steps through a wall" : null);
                     if (why == null) continue;
                     wrongs++;
                     wrong ??= why;
@@ -663,7 +702,13 @@ static class Cases
             if (w.Gone != null && w.Gone(w.T)) f.Player = null;
             f.Paths = w.Paths;
             f.Doors = w.Door;
-            f.Follow = w.Follow;
+            // (the driver's: made bigger she keeps farther off)
+            var follow = w.Follow;
+            float wider = f.Wider = RoomLaw.Wider(w.Size, follow.FollowStart, follow.TeleportDistance);
+            follow.RoamRadius = RoomLaw.Roam(follow.RoamRadius, follow.KeepDistance, wider);
+            follow.KeepDistance *= wider;
+            follow.FollowStart *= wider;
+            f.Follow = follow;
             f.Scale = w.Size;
             f.OwnPace = GaitLaw.PaceAt(w.Size);
             GaitLaw.Top = GaitLaw.TopFor(f.OwnPace, w.Follow.MaxSpeed); // (the driver's)
