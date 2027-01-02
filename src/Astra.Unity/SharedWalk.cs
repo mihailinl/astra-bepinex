@@ -46,7 +46,7 @@ namespace Astra.Unity
     /// </summary>
     sealed class SharedWalk : IDisposable
     {
-        const float Radius = 0.25f, Slim = 0.2f, Height = 1.6f, StepUp = FootingLaw.StepUp, Skin = 0.02f, Lift = 0.5f;
+        const float Radius = 0.25f, Height = 1.6f, StepUp = FootingLaw.StepUp, Skin = 0.02f, Lift = 0.5f;
         const int Knows = 1, Free = 2, Clears = 4, Leads = 5, Line = 6, Stands = 0, Follows = 1, Version = 4;
         // A line's: what she can stand on, anything solid, a wall that stays.
         const int Floor = 0, Wall = 2;
@@ -551,8 +551,8 @@ namespace Astra.Unity
             return sizedFits = bodies.Fits(c, feetAt);
         }
 
-        // As the way the player went is looked along (TrailHint): slim, over ground that rises. past: a body the physics
-        // moves is no wall, she is led round it (Meet).
+        // As wide as she is moved (Slide): a slimmer line leads her up to a corner she cannot pass. Over ground that rises.
+        // past: a body the physics moves is no wall, she is led round it (Meet).
         bool Clear(FrameContext f, Vector3 a, Vector3 b, bool past)
         {
             var d = b - a;
@@ -560,7 +560,7 @@ namespace Astra.Unity
             if (len < 1e-3f) return true;
             for (float up = StepUp; up < StepUp + 2 * Lift; up += Lift)
             {
-                if (!f.CapsuleCast(a + Vector3.up * (up + Slim), a + Vector3.up * (Height - Slim), Slim, d / len, len, out var hit)) return true;
+                if (!f.CapsuleCast(a + Vector3.up * (up + Radius), a + Vector3.up * (Height - Radius), Radius, d / len, len, out var hit)) return true;
                 if (hit.normal.y <= 0.5f) return past && Passes(hit.collider, a.y);
             }
             return true;
