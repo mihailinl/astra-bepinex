@@ -166,8 +166,15 @@ namespace Astra.Unity
             {
                 GetUp();
                 if (mode != Mode.Idle) BeginIdle(lookAround: false);
-                Shared.Step(f, Verbose ? Note : null);
-                return;
+                try
+                {
+                    Shared.Step(f, Verbose ? Note : null);
+                    return;
+                }
+                catch (System.Exception e)
+                {
+                    NoLonger(e);
+                }
             }
             if (Shared != null && f.DeltaTime <= 0)
             {
@@ -188,6 +195,19 @@ namespace Astra.Unity
             {
                 f.Paths = given;
             }
+        }
+
+        /// <summary>The shared walk failed: for the rest of the session she goes by this one, from where that left her.</summary>
+        void NoLonger(System.Exception e)
+        {
+            var failed = Shared;
+            Shared = null;
+            // (her puff is under way: its other half is this walk's)
+            if (failed.Gone) vanishLeft = 1e-3f;
+            else if (failed.Settling) doneLeft = PuffDone;
+            try { failed.Dispose(); }
+            catch (System.Exception) { /* failed already */ }
+            AstraSdk.Warn?.Invoke($"the walk every game shares failed ({e.GetType().Name}: {e.Message}); she goes with you by the foundation's own");
         }
 
         /// <summary>A frame the shared walk has: no puff of this one's is under way, and no stream of hers.</summary>

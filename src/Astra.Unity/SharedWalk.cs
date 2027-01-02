@@ -55,6 +55,9 @@ namespace Astra.Unity
         readonly Behaviour.Answer[] a = new Behaviour.Answer[Most];
         /// <summary>Questions answered at a time; what was asked, for the log and the route test.</summary>
         internal static int Most = 1;
+        /// <summary>...and in one frame, a place to rest not counted (the library keeps that to 32 itself): what is over waits
+        /// for the next one, and she goes by the last answers meanwhile.</summary>
+        internal static int AFrame = 32;
         internal long Asked, Rounds, MostAsked;
         /// <summary>To try her rests: her waits this many times shorter, and one of <see cref="Rests"/> alone (from 1).</summary>
         internal double Haste = 1;
@@ -95,13 +98,20 @@ namespace Astra.Unity
         Cues sits;
         int rests, lines;
 
-        /// <summary>The library is in <paramref name="folder"/> and is one this knows.</summary>
+        /// <summary>She is in her puff: gone with the first half of it, or there and it has not let go of her yet.</summary>
+        internal bool Gone { get; private set; }
+        internal bool Settling { get; private set; }
+
+        /// <summary>The library is in <paramref name="folder"/>.</summary>
+        internal static bool IsIn(string folder) => File.Exists(Path.Combine(folder, Behaviour.Lib + ".dll"));
+
+        /// <summary>...and is one this knows.</summary>
         internal static bool Load(string folder, Action<string> note)
         {
             try
             {
+                if (!IsIn(folder)) return false;
                 string path = Path.Combine(folder, Behaviour.Lib + ".dll");
-                if (!File.Exists(path)) return false;
                 if (Behaviour.LoadLibraryW(path) == IntPtr.Zero)
                 {
                     note($"the shared walk did not load (error {Marshal.GetLastWin32Error()}): {path}");
@@ -124,9 +134,10 @@ namespace Astra.Unity
         /// library ends itself it says itself.</summary>
         internal void StandUp()
         {
-            sits?.Trigger(RestLaw.End);
+            var told = sits;
             sits = null;
             rests = 0;
+            told?.Trigger(RestLaw.End);
         }
 
         /// <summary>A frame in which no time passes: none was missed.</summary>
@@ -137,9 +148,10 @@ namespace Astra.Unity
 
         public void Dispose()
         {
-            StandUp();
-            if (b != IntPtr.Zero) Behaviour.astra_behaviour_free(b);
+            var old = b;
             b = IntPtr.Zero;
+            if (old != IntPtr.Zero) Behaviour.astra_behaviour_free(old);
+            StandUp();
         }
 
         // Ahead is x, left is y, up is z there.
@@ -155,16 +167,20 @@ namespace Astra.Unity
             var s = f.Follow;
             // (her size is the library's to fit: the game's own numbers)
             float wider = Mathf.Max(f.Wider, 1), unit = Mathf.Max(f.Unit, 1e-3f);
-            float keep = s.KeepDistance / wider, start = s.FollowStart / wider;
-            if (b == IntPtr.Zero || Math.Abs(game.Keep - keep) > 0.01 || Math.Abs(game.FollowStart - start) > 0.01 || Math.Abs(game.Teleport - s.TeleportDistance) > 0.01)
+            // (...and her run, which it scales by that size; smaller than usual she may hurry up to her usual one)
+            float own = Mathf.Max(f.OwnPace, unit), keep = s.KeepDistance / wider;
+            var set = new Behaviour.Game
+            {
+                Keep = keep, FollowStart = s.FollowStart / wider, RoamRadius = s.RoamRadius > 0 ? s.RoamRadius - s.KeepDistance + keep : -1, Teleport = s.TeleportDistance,
+                TopSpeed = GaitLaw.TopFor(own, s.MaxSpeed) / own, RunOff = 2.5, Over = 1, Behind = -1.953, Aside = 1.639, Chance = chance, Waits = 1,
+            };
+            if (b == IntPtr.Zero || Math.Abs(game.Keep - set.Keep) > 0.01 || Math.Abs(game.FollowStart - set.FollowStart) > 0.01 || Math.Abs(game.Teleport - set.Teleport) > 0.01
+                || Math.Abs(game.RoamRadius - set.RoamRadius) > 0.01 || Math.Abs(game.TopSpeed - set.TopSpeed) > 0.1)
             {
                 Dispose();
-                game = new Behaviour.Game
-                {
-                    Keep = keep, FollowStart = start, RoamRadius = s.RoamRadius > 0 ? s.RoamRadius - s.KeepDistance + keep : -1, Teleport = s.TeleportDistance,
-                    TopSpeed = GaitLaw.RunTop, RunOff = 2.5, Over = 1, Behind = -1.953, Aside = 1.639, Chance = chance, Waits = 1,
-                };
+                game = set;
                 b = Behaviour.astra_behaviour_new(ref game);
+                Gone = Settling = false;
                 vanished = appeared = settled = mode = 0;
                 lastFrame = -10;
             }
@@ -223,7 +239,7 @@ namespace Astra.Unity
             roundAsked += f.DeltaTime;
             lines = 0;
             long asked = 0, began = System.Diagnostics.Stopwatch.GetTimestamp();
-            for (int n; (n = Behaviour.astra_behaviour_ask(b, ref facts, q, Most)) > 0; asked += n, Rounds++)
+            for (int n; asked - lines < AFrame && (n = Behaviour.astra_behaviour_ask(b, ref facts, q, Most)) > 0; asked += n, Rounds++)
             {
                 for (int i = 0; i < n; i++) a[i] = q[i].What == Leads ? Way(f, p.Feet, q[i], note) : q[i].What == Line ? Along(f, q[i])
                     : new Behaviour.Answer { Number = q[i].Number, Says = Says(f, p.Feet, q[i]) ? 1 : 0 };
@@ -291,11 +307,21 @@ namespace Astra.Unity
             her.Facing = Here(Math.Cos(now.Yaw * Math.PI / 180), Math.Sin(now.Yaw * Math.PI / 180), 0);
             if (now.Vanished != vanished)
             {
+                Gone = true;
                 f.Cues.Trigger("teleport_out");
                 note?.Invoke($"shared walk: teleport: you {Flat(p.Feet - stood):0.0} away, {p.Feet.y - stood.y:0.0} up, {Says(mode)}");
             }
-            if (now.Appeared != appeared) f.Cues.Trigger("teleport_in");
-            if (now.Settled != settled) f.Cues.Trigger("teleport_done");
+            if (now.Appeared != appeared)
+            {
+                Gone = false;
+                Settling = true;
+                f.Cues.Trigger("teleport_in");
+            }
+            if (now.Settled != settled)
+            {
+                Settling = false;
+                f.Cues.Trigger("teleport_done");
+            }
             vanished = now.Vanished;
             appeared = now.Appeared;
             settled = now.Settled;
@@ -378,7 +404,7 @@ namespace Astra.Unity
             bool same = id != 0 && id == carrier;
             carrier = id;
             if (id == 0) return;
-            var ahead = her.Carrier.TransformDirection(Vector3.forward);
+            var ahead = her.Carrier.rotation * Vector3.forward;
             var went = her.Position - left;
             if (same && went.sqrMagnitude < 1e-8f) went = f.Carried;
             if (p.Grounded || !same) together = Together(f, p.Feet, went);
@@ -387,7 +413,7 @@ namespace Astra.Unity
                 her.Position = left + went;
                 var before = new Vector3(turned.x, 0, turned.z);
                 var now = new Vector3(ahead.x, 0, ahead.z);
-                float turn = before.sqrMagnitude < 1e-3f || now.sqrMagnitude < 1e-3f ? 0 : -Vector3.SignedAngle(before, now, Vector3.up);
+                float turn = before.sqrMagnitude < 1e-3f || now.sqrMagnitude < 1e-3f ? 0 : (float)Math.IEEERemainder(Yaw(now) - Yaw(before), 360);
                 if (went != Vector3.zero || Mathf.Abs(turn) > 1e-3f)
                 {
                     facts.Carried = together ? 2 : 1;

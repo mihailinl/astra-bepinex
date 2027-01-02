@@ -171,7 +171,9 @@ namespace UnityEngine
     {
         public float fieldOfView = 60, aspect = 16f / 9;
         public bool orthographic;
-        public Matrix4x4 projectionMatrix => new Matrix4x4 { m11 = 1 / Mathf.Tan(fieldOfView * Mathf.Deg2Rad / 2), m00 = 1 / (Mathf.Tan(fieldOfView * Mathf.Deg2Rad / 2) * aspect) };
+        /// <summary>The next one that asks for the picture's measures gets an error: the shared walk does first.</summary>
+        internal bool Fails;
+        public Matrix4x4 projectionMatrix => Fails && !(Fails = false) ? throw new System.InvalidOperationException("the camera fails") : new Matrix4x4 { m11 = 1 / Mathf.Tan(fieldOfView * Mathf.Deg2Rad / 2), m00 = 1 / (Mathf.Tan(fieldOfView * Mathf.Deg2Rad / 2) * aspect) };
         public Vector3 WorldToViewportPoint(Vector3 p)
         {
             var d = p - transform.position;

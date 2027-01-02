@@ -138,6 +138,9 @@ static class Cases
         internal bool Rests, Waves = true, Done;
         internal Vector3? View;
         internal Func<Walk, bool> Held, Paused;
+        /// <summary>The game's settings for her, which it may change as it goes; and when the shared walk fails.</summary>
+        internal FollowSettings Follow = new FollowSettings { KeepDistance = 1.6f, FollowStart = 3.5f, TeleportDistance = 30, MaxSpeed = 7, RoamRadius = 5 };
+        internal Func<Walk, bool> Fails;
         /// <summary>The rests this is about: the walk goes on till one begins (<see cref="SatAt"/>).</summary>
         internal string[] About = { RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean };
 
@@ -302,6 +305,62 @@ static class Cases
             return w;
         }),
     };
+
+    static readonly List<(string Name, Func<Walk> Set)> Settings = new List<(string, Func<Walk>)>
+    {
+        ("the game's own top speed, lower than her run", () =>
+        {
+            var w = Level();
+            w.Follow.MaxSpeed = 2.5f;
+            w.Each = k => k.Go = k.T > 1 && k.T < 7 ? new Vector3(0, 0, 4) : Vector3.zero;
+            w.Judge = k => k.Puts > 0 ? $"put {k.Puts} times" : k.Fastest > 2.6f || k.Fastest < 2.3f ? $"{k.Fastest:0.0} m/s" : k.NearAt < 0 ? "never came" : null;
+            return w;
+        }),
+        ("the game stops her strolls as she goes", () =>
+        {
+            var w = Level();
+            var stood = Vector3.zero;
+            float strolled = 0, after = 0;
+            w.Lasts = 120;
+            w.Each = k =>
+            {
+                if (k.T > 60) k.Follow.RoamRadius = 0;
+                if (k.T > 3 && k.T < 60) strolled = Mathf.Max(strolled, Flat(k.Her.Position - stood));
+                else if (k.T > 75) after = Mathf.Max(after, Flat(k.Her.Position - stood));
+                else stood = k.Her.Position;
+            };
+            w.Judge = k => k.Puts > 0 ? $"put {k.Puts} times" : strolled < 1 ? "never strolled" : after > 0.1f ? $"strolled {after:0.0} m all the same" : null;
+            return w;
+        }),
+        ("the shared walk fails as she walks", () => Failing(k => k.T > 3, k => k.Puts > 0 ? $"put {k.Puts} times" : k.Turned > 20 ? $"turned {k.Turned:0} degrees in a frame" : null)),
+        ("the shared walk fails before she is there", () => Failing(k => true, k => k.Puts > 0 ? $"put {k.Puts} times" : k.CameAt > 1 ? $"only there after {k.CameAt:0.0} s" : null)),
+        ("the shared walk fails in her puff", () =>
+        {
+            var w = Failing(k => k.Out > 0, k => k.Out != 1 || k.Puts != 1 ? $"went {k.Out} times, came {k.Puts} times" : null);
+            var goes = w.Each;
+            w.Each = k =>
+            {
+                goes(k);
+                if (k.T > 4 && k.Feet.z < 40) k.Feet += new Vector3(0, 0, 50);
+            };
+            return w;
+        }),
+        ("the shared walk fails as she sits", () =>
+        {
+            var w = Away(null, k => UpIn(k, 5, 0.1f) ?? (k.Told.Count(x => x.T > k.SatAt && x.T < k.SatAt + 9) != 1 ? "got up more than once" : null), 10);
+            w.Fails = k => k.SatAt >= 0 && k.T > k.SatAt + 5;
+            return w;
+        }),
+    };
+
+    static Walk Failing(Func<Walk, bool> when, Func<Walk, string> judge)
+    {
+        var w = Level();
+        w.Each = k => k.Go = k.T > 1 && k.T < 7 ? new Vector3(0, 0, 1.5f) : Vector3.zero;
+        w.Fails = when;
+        w.Judge = k => k.NearAt < 0 ? "never came" : judge(k);
+        return w;
+    }
 
     static readonly string[] Lasting = { RestLaw.Floor, RestLaw.Lie, RestLaw.Wall, RestLaw.Lean, RestLaw.Camera };
 
@@ -468,13 +527,13 @@ static class Cases
     {
         if (!SharedWalk.Load(library, Console.WriteLine)) return 1;
         int bad = 0;
-        foreach (var (name, set) in All.Concat(Resting))
+        foreach (var (name, set) in All.Concat(Settings).Concat(Resting))
         {
             if (one != null && !name.Contains(one)) continue;
             foreach (bool shared in new[] { false, true })
             {
                 // (the follower's own walk is taken along by who walks her, never by itself)
-                if (!shared && name.Contains("nobody but")) continue;
+                if (!shared && (name.Contains("nobody but") || name.StartsWith("the shared walk"))) continue;
                 var walks = new List<Walk>();
                 string wrong = null;
                 int wrongs = 0;
@@ -518,7 +577,6 @@ static class Cases
         var f = new FrameContext(her, new ParamSet(), cues)
         {
             DeltaTime = Dt, Camera = new Camera(), GroundMask = -1, Ignore = new HashSet<int>(), Default = brain, Trail = trail,
-            Follow = new FollowSettings { KeepDistance = 1.6f, FollowStart = 3.5f, TeleportDistance = 30, MaxSpeed = 7, RoamRadius = 5 },
             CanRest = w.Rests, CanWave = w.Waves,
         };
         f.HoldImpl = brain.Hold;
@@ -526,6 +584,8 @@ static class Cases
         brain.Shared = walk;
         var watch = new WallWatch();
         bool jumped = true;
+        int failed = 0;
+        AstraSdk.Warn = _ => failed++;
         for (; w.T < w.Lasts && !w.Done; w.T += Dt)
         {
             var before = w.Feet;
@@ -549,6 +609,9 @@ static class Cases
             if (w.Gone != null && w.Gone(w.T)) f.Player = null;
             f.Paths = w.Paths;
             f.Doors = w.Door;
+            f.Follow = w.Follow;
+            GaitLaw.Top = GaitLaw.TopFor(1, w.Follow.MaxSpeed); // (the driver's)
+            if (failed == 0 && w.Fails != null && w.Fails(w)) f.Camera.Fails = true;
             Time.frameCount++;
             Time.realtimeSinceStartup = Time.unscaledTime = Time.time += Dt;
             trail.Step(f);
@@ -608,6 +671,7 @@ static class Cases
         {
             w.Lines = walk.MostLines;
             w.Look = (float)walk.SlowestLook;
+            if (failed != (w.Fails != null ? 1 : 0) || brain.Shared == null != (w.Fails != null)) throw new Exception($"the shared walk failed {failed} times");
         }
     }
 }

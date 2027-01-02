@@ -33,7 +33,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 WALK_REPO=https://github.com/mihailinl/astra-reshade
-WALK_COMMIT=1312416f443d498836a8539c8394db85ce29fb07
+WALK_COMMIT=49f94179884cc7961d0b9300bc4996bf466d5a32
 WALK_SOURCES="behaviour runners/redengine/common"
 
 # The older spellings still work: the MSBuild properties UrpRefDir and Il2CppInteropDir.
