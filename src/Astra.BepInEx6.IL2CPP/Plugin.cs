@@ -19,6 +19,7 @@ namespace Astra.Unity
         public override void Load()
         {
             ClassInjector.RegisterTypeInIl2Cpp<Driver>();
+            ClassInjector.RegisterTypeInIl2Cpp<SpeechBubble>();
             Driver.Configure(Log, Settings.Bind(Config));
             var host = new GameObject("Astra") { hideFlags = HideFlags.HideAndDontSave };
             UnityEngine.Object.DontDestroyOnLoad(host);

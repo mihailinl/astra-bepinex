@@ -438,6 +438,29 @@ namespace Astra.Sdk
         /// <summary>The level's doors the integration registered (<see cref="GameIntegration.UseDoors"/>), null when
         /// none: read by <see cref="DoorWay"/>.</summary>
         public IDoorHint Doors { get; internal set; }
+        /// <summary>The monster that alarms her (<see cref="GameIntegration.UseMonsters"/>), null when none. A brain
+        /// then puts aside what she was doing, lets <see cref="Wary"/> and the follower keep her by the player, and
+        /// goes on with it once this is null again.</summary>
+        public MonsterAlarm? Alarm { get; internal set; }
+
+        bool waryStands;
+
+        /// <summary>
+        /// One frame of hers while a monster alarms her (<see cref="Alarm"/>), for a brain: true when she stands this
+        /// frame, turned to it: by the player, or where she is when it stands between them. False when nothing alarms
+        /// her, or she has to come to the player first: walk her as on any other frame (<see cref="Default"/>).
+        /// </summary>
+        public bool Wary()
+        {
+            if (!(Alarm is MonsterAlarm a) || !(Player is PlayerInfo you) || !Her.Placed) return waryStands = false;
+            var to = you.Feet - Her.Position;
+            float apart = new Vector3(to.x, 0, to.z).magnitude;
+            bool beside = Mathf.Abs(to.y) < 1.5f && Astra.Bridge.AlarmLaw.Beside(apart, waryStands, Follow.KeepDistance, Follow.FollowStart)
+                && (apart < 0.01f || !Raycast(Her.Position + Vector3.up * 1.2f, to / to.magnitude, to.magnitude, out _));
+            waryStands = beside || a.InTheWay && apart < Follow.TeleportDistance;
+            if (waryStands) Halt(a.At);
+            return waryStands;
+        }
         /// <summary>The layers she walks on and bumps into.</summary>
         public int GroundMask { get; internal set; }
         /// <summary>The effective settings (the player's, else the integration's defaults).</summary>

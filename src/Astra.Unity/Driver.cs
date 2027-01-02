@@ -447,6 +447,8 @@ namespace Astra.Unity
                 }
             }
 
+            StepMonsters(); // Driver.Monsters.cs
+
             // Her run at its fastest in this world (her size, the game's MaxSpeed): no gait goes faster.
             // The size the player set changes it by GaitLaw.PaceAt, not by as much as she grows.
             // Made small by the player and left far behind, she hurries a little past it (HurryLaw).
