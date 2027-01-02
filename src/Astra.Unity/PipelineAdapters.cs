@@ -90,6 +90,7 @@ namespace Astra.Unity
         static Func<Camera, Compositor, bool> enqueue;
         static Func<string> failed;
         static Func<float?> postExposure;
+        static Func<Camera, Compositor, bool, string> copyPicture;
 
         /// <summary>Why there is no adapter (null when there is one).</summary>
         public static string Missing { get; private set; } = "not looked for";
@@ -136,6 +137,7 @@ namespace Astra.Unity
             enqueue = null;
             failed = null;
             postExposure = null;
+            copyPicture = null;
             Refused = false;
             BeforePostAdapter = false;
             if (Adapters.PipelineName != "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset")
@@ -174,6 +176,11 @@ namespace Astra.Unity
             catch (Exception) { RenderGraph = true; } // no setting to read: the render graph is all there is
             try { postExposure = Adapters.Method<Func<float?>>("Astra.Urp17", "Astra.Unity.Urp17Light", "PostExposure"); }
             catch (Exception) { postExposure = null; } // light values unconverted
+            // The copies of the picture about her: proven as her pass is (they run in the same render), and
+            // a line that lacks something of theirs loses only them.
+            string lacks = Adapters.Prove("Astra.Urp17", "Astra.Unity.Urp17Seen");
+            if (lacks == null) copyPicture = Adapters.Method<Func<Camera, Compositor, bool, string>>("Astra.Urp17", "Astra.Unity.Urp17Seen", "Enqueue");
+            else Adapters.Warn?.Invoke($"the light about her in the picture is not read in this game: {lacks}");
 #endif
         }
 
@@ -214,13 +221,28 @@ namespace Astra.Unity
                     StandDown($"her pass failed inside the camera's URP render and switched itself off ({why})");
                     return false;
                 }
-                return enqueue(cam, compositor);
+                Copy(cam, compositor, after: false);
+                bool queued = enqueue(cam, compositor);
+                if (queued) Copy(cam, compositor, after: true);
+                return queued;
             }
             catch (Exception e)
             {
                 StandDown($"the URP adapter failed ({Feature.Describe(e)})");
                 return false;
             }
+        }
+
+        /// <summary>The copy of the picture right before her pass, and right after it; a failure costs only it.</summary>
+        static void Copy(Camera cam, Compositor compositor, bool after)
+        {
+            if (copyPicture == null) return;
+            string why;
+            try { why = copyPicture(cam, compositor, after); }
+            catch (Exception e) { why = Feature.Describe(e); }
+            if (why == null) return;
+            copyPicture = null;
+            compositor.PictureCopyFailed(why);
         }
 
         /// <summary>URP's <c>2^postExposure</c> multiplier from its active ColorAdjustments volume

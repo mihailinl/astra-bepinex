@@ -271,6 +271,14 @@ namespace Astra.Bridge
         /// never sends her to you in her puff: ea's review of #20).</summary>
         internal static bool StrollTooFarRound(float round, float straight) => round > LongerThan * straight + 1f;
 
+        /// <summary>
+        /// Whether "no way there" ends her walk. To a rest (<paramref name="toRest"/>) she goes by the straight way
+        /// that was looked at when its place was chosen: ground all along, nothing to meet. There a hint that knows no
+        /// ground where she stands (<paramref name="known"/> false: a ship off its level's mesh) says nothing of it;
+        /// one that knows the ground and finds no way does. A stroll ends either way.
+        /// </summary>
+        internal static bool NoWayEnds(bool toRest, bool known) => !toRest || known;
+
         /// <summary>A stroll's way may end this far from its spot, metres: the mesh keeps off walls by its
         /// creatures' radius, and she walks the last bit straight.</summary>
         internal const float StrollEndWithin = 1f;

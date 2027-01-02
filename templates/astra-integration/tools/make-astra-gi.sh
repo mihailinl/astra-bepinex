@@ -37,6 +37,9 @@ rm -f "$OUT/astra-gi.toml"          # the foundation's own manifest: this reposi
 mkdir -p "$OUT/BepInEx/plugins/$NAME" "$OUT/licenses"
 cp "$BUILD/$NAME.dll" "$BUILD/astra-item.json" "$OUT/BepInEx/plugins/$NAME/"
 cp astra-gi.toml "$OUT/astra-gi.toml"
+# The foundation this zip carries, named as its own manifest names it, so the two never differ. Astra
+# may then put a newer release of it (the same major version) in its place, with no release here.
+{ printf '\n[integration.foundation]\n'; grep -E '^(id|version|engine) = ' "$FOUNDATION/astra-gi.toml"; } >> "$OUT/astra-gi.toml"
 cp LICENSE "$OUT/licenses/$NAME-LICENSE.txt"
 
 rm -f astra-gi.zip

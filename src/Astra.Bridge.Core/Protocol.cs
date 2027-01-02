@@ -173,6 +173,16 @@ namespace Astra.Bridge
         public double Start, End;
     }
 
+    /// <summary>What the game's picture shows without her in it, for <c>light</c>'s <c>seen</c>: colours as
+    /// shown (sRGB), 0..1, before what <c>gain</c> says the game's effects do to them.</summary>
+    public struct Seen
+    {
+        /// <summary>Around her: the ground she stands on, the wall behind her.</summary>
+        public Vec3 Near;
+        /// <summary>The mean of the whole picture.</summary>
+        public Vec3 All;
+    }
+
     /// <summary>Where she stands, for <c>avatar</c>.</summary>
     public struct Placement
     {
@@ -299,12 +309,19 @@ namespace Astra.Bridge
         /// <see cref="MaxBones"/>th, are left out (more would refuse the whole hello); a name that is no
         /// humanoid bone is the engine's to drop (it warns <c>bone_unknown</c>).</param>
         public static string Hello(string client, string token, string shadow, string game, string foundation, string integration, bool crop,
-            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones)
+            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones) =>
+            Hello(client, token, shadow, game, foundation, integration, crop, parameters, caps, bones, 0, 0);
+
+        /// <summary>...and <c>want</c>: the largest picture this game will ask for, <paramref name="wantWidth"/>
+        /// by <paramref name="wantHeight"/> pixels (either under 1 = not said; past 8192 = 8192).</summary>
+        internal static string Hello(string client, string token, string shadow, string game, string foundation, string integration, bool crop,
+            IList<ParamDecl> parameters, IList<string> caps, IList<string> bones, int wantWidth, int wantHeight)
         {
             var w = Begin("hello").Num("v", ProtocolVersion).Str("client", client ?? "unknown");
             if (!string.IsNullOrEmpty(token)) w.Str("token", token);
             if (!string.IsNullOrEmpty(shadow)) w.Str("shadow", shadow);
             if (crop) w.Bool("crop", true);
+            if (wantWidth > 0 && wantHeight > 0) w.Nums("want", new double[] { Math.Min(wantWidth, 8192), Math.Min(wantHeight, 8192) }, 2);
             if (!string.IsNullOrEmpty(game)) w.Str("game", game);
             if (!string.IsNullOrEmpty(foundation)) w.Str("foundation", foundation);
             if (!string.IsNullOrEmpty(integration)) w.Str("integration", integration);
@@ -504,7 +521,14 @@ namespace Astra.Bridge
         /// channel: her light times it AFTER the engine's band (send it only to an engine whose
         /// <c>caps</c> has <c>light.gain</c>); null = none. Bounded to <see cref="MinGain"/>..<see
         /// cref="MaxGain"/>, rounded to 0.01.</param>
-        public static string Light(Sun? sun, Vec3? ambient, Vec3[] cube, IList<Lamp> lamps, string ambientSrc, double? open, IList<Sun> suns, Look? look, Fog? fog, Vec3? gain)
+        public static string Light(Sun? sun, Vec3? ambient, Vec3[] cube, IList<Lamp> lamps, string ambientSrc, double? open, IList<Sun> suns, Look? look, Fog? fog, Vec3? gain) =>
+            Light(sun, ambient, cube, lamps, ambientSrc, open, suns, look, fog, gain, null);
+
+        /// <inheritdoc cref="Light(Sun?, Vec3?, Vec3[], IList{Lamp}, string, double?, IList{Sun}, Look?, Fog?, Vec3?)"/>
+        /// <param name="seen">What the game's picture shows without her in it (send it only to an engine whose
+        /// <c>caps</c> has <c>light.seen</c>: that engine then decides how far it darkens or brightens her,
+        /// so <paramref name="gain"/> must not say it too); null = not said.</param>
+        public static string Light(Sun? sun, Vec3? ambient, Vec3[] cube, IList<Lamp> lamps, string ambientSrc, double? open, IList<Sun> suns, Look? look, Fog? fog, Vec3? gain, Seen? seen)
         {
             var w = Begin("light");
             if (sun.HasValue)
@@ -617,6 +641,13 @@ namespace Astra.Bridge
                 if (!gain.Value.IsFinite) return Reject("light: a non-finite gain");
                 double G(double x) => Math.Round(Math.Max(MinGain, Math.Min(MaxGain, x)), 2);
                 w.Vec("gain", new Vec3(G(gain.Value.X), G(gain.Value.Y), G(gain.Value.Z)));
+            }
+            if (seen.HasValue)
+            {
+                if (!seen.Value.Near.IsFinite || !seen.Value.All.IsFinite) return Reject("light: a non-finite seen");
+                double S(double x) => Math.Round(Math.Max(0, Math.Min(1, x)), 3);
+                Vec3 C(Vec3 c) => new Vec3(S(c.X), S(c.Y), S(c.Z));
+                w.Open("seen").Vec("near", C(seen.Value.Near)).Vec("all", C(seen.Value.All)).Close();
             }
             return End(w);
         }

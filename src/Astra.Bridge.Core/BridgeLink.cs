@@ -162,6 +162,13 @@ namespace Astra.Bridge
         /// A frame's section is read against <see cref="HelloReply.BonesRev"/>.</summary>
         public Func<IList<string>> Bones { get; set; }
 
+        /// <summary>The largest picture this game will ask for (<c>hello.want</c>), 0 = not said: the engine then
+        /// publishes at most 1920×1080. What it gave is <see cref="HelloReply.MaxWidth"/>.</summary>
+        public int WantWidth { get; set; }
+
+        /// <summary>...and its height.</summary>
+        public int WantHeight { get; set; }
+
         /// <summary>Bumped on every engine hello: a new session — map the ring again.</summary>
         public int Session => Volatile.Read(ref session);
 
@@ -260,7 +267,8 @@ namespace Astra.Bridge
                     // older engine ignores it): like the shadow word, never to one that said otherwise.
                     var declared = Supports("hello.params") ? Params?.Invoke() : null;
                     var bones = Supports("bones") ? Bones?.Invoke() : null;
-                    if (!socket.SendText(Messages.Hello(client, token, EffectiveShadow(), Game, Foundation, Integration, Crop, declared, OurCaps, bones)))
+                    if (!socket.SendText(Messages.Hello(client, token, EffectiveShadow(), Game, Foundation, Integration, Crop, declared, OurCaps, bones,
+                            Supports("want") ? WantWidth : 0, Supports("want") ? WantHeight : 0)))
                         throw new IOException("closed before hello");
                     State($"connected to Astra on {host}:{port}");
                     while (true)

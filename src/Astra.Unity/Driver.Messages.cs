@@ -49,8 +49,10 @@ namespace Astra.Unity
             // What the game's image effects do to its picture, where she is drawn after them (else 1).
             if (compositor != null)
             {
+                compositor.Grade.TellEngine = link.Supports("light.seen");
                 light.Grade = compositor.ReadGrade(cam, her.Position, HerHeight * scale, her.Placed);
                 light.GainField = link.Supports("light.gain");
+                light.Seen = compositor.Grade.Seen;
             }
             // Its slope only to an engine that knows the word: an older one keeps its curve anyway.
             Look? look = integration?.LookFloor is float floor
@@ -121,6 +123,7 @@ namespace Astra.Unity
         /// to a menu's camera and back would otherwise bounce her between the desktop and the game.</summary>
         void SendCamera(Camera cam, int view = 0)
         {
+            shots.Margin = settings.EdgeMargin.Value;
             string json = shots.Message(cam, settings.MaxPictureHeight.Value, view, compositor?.HerCentre, compositor?.Carrier);
             if (json == null && shots.Refusal != null)
             {

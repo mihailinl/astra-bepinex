@@ -59,6 +59,7 @@ for more Unity lines, robustness for IL2CPP builds, and new integrations.
 | `src/Astra.Unity.Sdk` | Packs both `Astra.Unity.dll` builds into the `Astra.Unity.Sdk` NuGet package that integrations compile against. |
 | `templates/` | The `dotnet new astra-integration` template: a releasable integration repository (manifest, fetch and zip scripts, release workflow). Its `tools/fetch.sh` pins the foundation release it builds against by digest: bump it with each release. |
 | `tests/Astra.Bridge.Core.Tests` | xUnit tests for `Astra.Bridge.Core` (plus two end-to-end tests that need an engine). |
+| `tests/WalkRoutes` | The stock follower walked along `docs/walk-routes.json` with no game, on a small stand-in for Unity. `tools/walk_routes.py --unity` runs and judges it. |
 | `tests/TestbedIntegration` | An integration made from the template, for the testbed. It compiles against this checkout's foundation, not the SDK package. |
 | `tools/` | `pack.sh` (build everything), `build-bundles.sh` (shader bundles), `check-game-members/` (metadata checks against a game), `make-runner-gi.sh` and `make-runner-il2cpp-gi.sh` (the release zips), `check-runner-version.sh` and `pin-template.sh` ([releasing](#releasing)), `check-template.sh` (generates, builds and packs repositories from the template, with hostile names), `check-protocol-sync.sh` (`docs/PROTOCOL.md` and `docs/INTEGRATION-PACKS.md` against the engine's `BRIDGE.md` and `integration-packs.md`). |
 | `unity/AstraShaders` | The composite shader (`Assets/Astra/AstraComposite.shader`), its bundle builder (`Assets/Editor/BuildBundles.cs`) and the committed bundles (`Build/`). |
@@ -95,14 +96,15 @@ auth-gated and will not run them, so the maintainers do.
 package, and lays out the foundation as it is installed in a game:
 
 ```
-artifacts/foundation-mono/BepInEx/plugins/Astra/     Astra.Unity.dll, Astra.Bridge.Core.dll, the adapters, astra-item.json
-artifacts/foundation-il2cpp/BepInEx/plugins/Astra/   Astra.Unity.dll, Astra.Bridge.Core.dll, astra-item.json
+artifacts/foundation-mono/BepInEx/plugins/Astra/     Astra.Unity.dll, Astra.Bridge.Core.dll, the adapters, astra_behaviour.dll, astra-item.json
+artifacts/foundation-il2cpp/BepInEx/plugins/Astra/   Astra.Unity.dll, Astra.Bridge.Core.dll, astra_behaviour.dll, astra-item.json
 artifacts/nuget/                                     Astra.Unity.Sdk.<version>-dev.nupkg, Astra.Unity.Templates.<version>-dev.nupkg
 ```
 
 The adapters and the IL2CPP plugin compile against assemblies that have no NuGet package. You point
-the build at folders that have them. These folders are only read; never commit them. **A part
-without its folder is left out**, and `pack.sh` ends by listing what it left out, what that costs
+the build at folders that have them. These folders are only read; never commit them. The walk every
+game shares (`astra_behaviour.dll`) is built from astra-reshade's sources, which `pack.sh` fetches at
+the commit it names, and needs LLVM. **A part without what it needs is left out**, and `pack.sh` ends by listing what it left out, what that costs
 and the variable that brings it back. So a fresh clone runs `tools/pack.sh` as it is and gets the Mono
 foundation without adapters, a Mono-only SDK package and the template package: enough to work on
 the foundation, never a release.
@@ -120,9 +122,10 @@ re-packing one, delete `~/.nuget/packages/astra.unity.sdk/<version>-dev` before 
 | the URP 14 adapter | `URP14_REF_DIR` | a Unity 2022.3 URP game's `<Game>_Data/Managed` | URP 2022-2023 games get her over the finished frame |
 | the HDRP adapter | `HDRP_REF_DIR` | an HDRP game's `<Game>_Data/Managed`, or an HDRP project's `Library/ScriptAssemblies` | HDRP games get her without a depth test |
 | the IL2CPP plugin | the first argument of `pack.sh`, or `IL2CPP_INTEROP_DIR` | a `BepInEx/interop` folder that BepInEx 6 generated for an IL2CPP game (with Astra's launcher: `~/.local/share/astra/games/<steam appid>/BepInEx/interop`). The default is the testbed's `unity/AstraTestbed/Build/il2cpp/BepInEx/interop`, which exists once BepInEx 6 has started the testbed's IL2CPP build. See [the interop it needs](#which-interop-the-il2cpp-plugin-needs). | no IL2CPP foundation, and the SDK package has no `net6.0` (IL2CPP) half |
+| the shared walk | nothing, with `clang-cl` on the path (`CLANG_CL` names another); on Linux also `XWIN` | the MSVC CRT and Windows SDK that [xwin](https://github.com/Jake-Shadle/xwin) unpacks (default `~/.xwin`; on Windows Visual Studio's are found). `ASTRA_RESHADE_DIR`: your own checkout of astra-reshade, for work on the walk; a release takes only the commit's sources. | `[Follow] SharedWalk` does nothing: she goes along by the foundation's own follower |
 
-`ASTRA_PACK_REQUIRE` names the parts a build must have (`urp17`, `urp14`, `hdrp`, `il2cpp`, or
-`all`): a missing one is then an error before anything is built, and `il2cpp` builds that plugin as
+`ASTRA_PACK_REQUIRE` names the parts a build must have (`urp17`, `urp14`, `hdrp`, `il2cpp`, `walk`,
+or `all`): a missing one is then an error before anything is built, and `il2cpp` builds that plugin as
 a release (below). The older spellings `UrpRefDir` and `Il2CppInteropDir` still work.
 
 For example, with the games the maintainers use (Content Warning is Unity 6 URP, the EXTERMINATION
@@ -166,11 +169,13 @@ other missing type fails the build with a compiler error that names it; isolate 
 `tools/make-runner-gi.sh` and `tools/make-runner-il2cpp-gi.sh` lay out the release zips of "Astra
 for any Unity game" (`artifacts/astra-gi.zip`, `artifacts/astra-gi-il2cpp.zip`). They download
 BepInEx and check its digest, and refuse a runner manifest whose `version` is not the foundation's
-(`tools/check-runner-version.sh`). The Mono runner's run is the release's FULL build
+(`tools/check-runner-version.sh`) and a foundation without a public type or member the last
+published one has (`tools/check-foundation-compat.sh`): Astra may put a newer foundation of the same
+major version under an integration that was built on an older one. The Mono runner's run is the release's FULL build
 (`ASTRA_PACK_REQUIRE=all`): it needs all three adapters (`URP17_REF_DIR`, `URP14_REF_DIR`,
-`HDRP_REF_DIR`) and an interop that keeps everything (its first argument, or `IL2CPP_INTEROP_DIR`),
+`HDRP_REF_DIR`), the shared walk and an interop that keeps everything (its first argument, or `IL2CPP_INTEROP_DIR`),
 and the SDK and template packages it leaves in `artifacts/nuget` are the release's. The IL2CPP
-runner needs only the interop; its packages are `-dev`. `pack.sh` empties `artifacts/nuget` before
+runner needs only the interop and the shared walk; its packages are `-dev`. `pack.sh` empties `artifacts/nuget` before
 it packs, so it only ever holds the last run's two packages: run the IL2CPP runner FIRST. Each keeps
 its build log in `artifacts/`.
 
@@ -452,6 +457,10 @@ Checklist:
 - [ ] The protocol changes only in the engine's `BRIDGE.md`; `docs/PROTOCOL.md` follows it (and `docs/INTEGRATION-PACKS.md` follows the engine's `integration-packs.md`; both: `tools/check-protocol-sync.sh --write`)
       (`tools/check-protocol-sync.sh --write`, with the engine checked out beside this repository or
       `ASTRA_ENGINE_DIR` set; the check prints SKIP without one).
+- [ ] A number of how she walks, stops, strolls or rests that changed or is new is in `docs/walk-rules.json` too
+      (`WalkRulesTests` says which): the runners with walking code of their own (astra-reshade) follow that file
+- [ ] How she walks beside, after or round a player changed: `tools/walk_routes.py --unity` (the .NET 8 SDK, no game) keeps
+      within `docs/walk-routes.json`. The limits are the same for every runner, so a change of them is one for them all
 - [ ] No version bumps. The maintainers set versions at release (`Directory.Build.props`,
       `runner/*/astra-gi.toml`).
 

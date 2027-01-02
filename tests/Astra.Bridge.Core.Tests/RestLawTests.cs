@@ -141,6 +141,61 @@ public class RestLawTests
     public void Before_a_lens_she_stands_where_it_sees_her(float up, float pitch, float scale, float away) =>
         Assert.Equal(away, RestLaw.LensAway(up, pitch, scale), 0.01f);
 
+    [Theory]
+    [InlineData(1.64f, 0f, 1.25f, 30f, 0.5f)]     // eyes over hers: at the glass
+    [InlineData(1.45f, 0f, 1f, 30f, 0.606f)]      // as near as her face is still in the picture
+    [InlineData(1.6f, 0f, 1f, 26f, 1.025f)]       // over her head: as far as her face takes
+    [InlineData(3.2f, 0f, 2f, 26f, 2.05f)]        // (bigger, and they with her)
+    [InlineData(1.9f, -17f, 1f, 24f, 0.867f)]     // higher still: no farther than she knocks, her eyes in the picture
+    [InlineData(1.9f, 0f, 1f, 24f, 0f)]           // there they are not
+    [InlineData(1.62f, -50f, 1f, 30f, 0f)]
+    [InlineData(1.62f, 40f, 1f, 30f, 0f)]
+    [InlineData(1.1f, 26f, 1f, 33.7f, 0.4f)]      // a low lens looking up: near it, as over the level
+    [InlineData(1.1f, 28f, 1f, 33.7f, 0.4f)]
+    [InlineData(1.1f, 28f, 1f, 27f, 0.4f)]        // its lower edge over the level, her eyes over that
+    [InlineData(1.1f, 34f, 1f, 20f, 0f)]          // and here they are not
+    [InlineData(0.6f, 0f, 1f, 30f, 0f)]
+    [InlineData(3.0f, -20f, 1f, 30f, 0f)]
+    [InlineData(1.62f, 0f, 1f, float.NaN, 0.63f)] // a picture not known: by the top of her head
+    public void Before_a_lens_whose_picture_is_known_her_face_is_in_it(float up, float pitch, float scale, float half, float away) =>
+        Assert.Equal(away, RestLaw.LensAway(up, pitch, scale, half, RestLaw.LensOff), 0.02f);
+
+    [Theory]
+    [InlineData(1f / 30, 1)]
+    [InlineData(1f / 400, 8)] // eight frames to a physics tick
+    public void A_floor_that_has_stood_a_while_stands(float dt, int perTick)
+    {
+        var floor = new RestLaw.Underfoot();
+        int frame = 0;
+        void Go(float seconds, int id, float speed, float tremble = 0)
+        {
+            for (float t = 0; t < seconds; t += dt, frame++)
+            {
+                bool tick = frame % perTick == 0;
+                floor.Step(dt, id, tick ? speed * dt * perTick : 0, tick ? (frame / perTick % 2 == 0 ? tremble : -tremble) : 0, 0);
+            }
+        }
+        Go(RestLaw.FloorStands - 1, 7, 0);
+        Assert.False(floor.Stands);
+        Go(1.5f, 7, 0, tremble: 0.01f);
+        Assert.True(floor.Stands);
+        Go(1, 7, 0.5f);
+        Assert.False(floor.Stands);
+        Go(60, 7, 0.1f); // however slowly it goes
+        Assert.False(floor.Stands);
+        Go(RestLaw.FloorStands + 1, 7, 0);
+        Assert.True(floor.Stands);
+        Go(1, 8, 0); // another floor
+        Assert.False(floor.Stands);
+    }
+
+    [Fact]
+    public void Before_a_lens_with_little_room_she_stands_nearer()
+    {
+        float near = RestLaw.LensAway(1.35f, 0, 1, 30, RestLaw.LensOff);
+        Assert.InRange(near, RestLaw.LensOff, RestLaw.LensFar - 0.1f);
+    }
+
     [Fact]
     public void Any_fit_place_may_be_taken_a_near_one_more_often()
     {
@@ -158,5 +213,16 @@ public class RestLawTests
         Assert.True(RestLaw.Leash(6, true) > RestLaw.Far);
         Assert.Equal(6, RestLaw.Leash(6, false));
         Assert.Equal(20, RestLaw.Leash(20, true));
+    }
+
+    [Fact]
+    public void SheWavesOnlyAtOneWhoIsBackAndStays()
+    {
+        Assert.True(RestLaw.WavesAt(RestLaw.Camera, away: false, goesOff: false, knows: true));
+        Assert.False(RestLaw.WavesAt(RestLaw.Camera, away: true, goesOff: false, knows: true));   // her visit's time is over
+        Assert.False(RestLaw.WavesAt(RestLaw.Camera, away: false, goesOff: true, knows: true));   // she follows at once
+        Assert.False(RestLaw.WavesAt(RestLaw.Camera, away: false, goesOff: false, knows: false)); // an engine from before it
+        Assert.False(RestLaw.WavesAt(RestLaw.Floor, away: false, goesOff: false, knows: true));
+        Assert.True(RestLaw.Waves > RestLaw.LeaveLens);
     }
 }

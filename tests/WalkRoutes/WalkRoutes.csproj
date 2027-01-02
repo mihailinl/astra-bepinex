@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The stock follower as it is, walked along docs/walk-routes.json with no game: tools/walk_routes.py. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NoWarn>$(NoWarn);CS0649;CS0414;CS0660;CS0661</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../../src/Astra.Unity/Follower.cs" Link="Unity/Follower.cs" />
+    <Compile Include="../../src/Astra.Unity/SharedWalk.cs" Link="Unity/SharedWalk.cs" />
+    <Compile Include="../../src/Astra.Unity/WallWatch.cs" Link="Unity/WallWatch.cs" />
+    <Compile Include="../../src/Astra.Unity/PathSteer.cs" Link="Unity/PathSteer.cs" />
+    <Compile Include="../../src/Astra.Unity/TrailHint.cs" Link="Unity/TrailHint.cs" />
+    <Compile Include="../../src/Astra.Unity/WallSpot.cs" Link="Unity/WallSpot.cs" />
+    <Compile Include="../../src/Astra.Unity/Sdk/AstraSdk.cs" Link="Unity/AstraSdk.cs" />
+    <Compile Include="../../src/Astra.Unity/Sdk/Gait.cs" Link="Unity/Gait.cs" />
+    <Compile Include="../../src/Astra.Unity/Sdk/Footing.cs" Link="Unity/Footing.cs" />
+    <Compile Include="../../src/Astra.Unity/Sdk/Paths.cs" Link="Unity/Paths.cs" />
+    <Compile Include="../../src/Astra.Unity/Sdk/Doors.cs" Link="Unity/Doors.cs" />
+    <Compile Include="../../src/Astra.Unity/Sdk/BodyRound.cs" Link="Unity/BodyRound.cs" />
+    <Compile Include="../../src/Astra.Bridge.Core/**/*.cs" Exclude="../../src/Astra.Bridge.Core/obj/**;../../src/Astra.Bridge.Core/bin/**" LinkBase="Core" />
+  </ItemGroup>
+</Project>

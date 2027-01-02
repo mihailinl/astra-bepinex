@@ -5,6 +5,9 @@ using System.Collections.Generic;
 namespace Astra.Bridge
 {
     /// <summary>
+    /// How far a dark or a bright place moves her is the ENGINE's to decide, by one rule for every game: it
+    /// is told the reading (<see cref="Told"/>, <c>light.seen</c>). <see cref="LightGain"/> is for an engine
+    /// from before that word, and does here what it did.
     /// The game's light around her, read from its own picture, for her when she is drawn over the finished
     /// frame: how bright and what colour the world about her is, as a multiplier for her light. Her engine
     /// already lights her with the scene's lights, so this only moves her part of the way (a strength), and
@@ -142,6 +145,29 @@ namespace Astra.Bridge
         {
             double v = Math.Max(0, Math.Min(4, (double)c));
             return linearProject ? Math.Pow(v, 1 / 2.2) : v;
+        }
+
+        /// <summary>The mean of a whole copy, as shown: is the game's picture dark all over, or only about her?</summary>
+        public static Vec3 Whole(float[] before, int w, int h, bool linearProject)
+        {
+            double r = 0, g = 0, b = 0;
+            int n = Math.Min(before.Length / 3, w * h);
+            for (int i = 0; i < n; i++)
+            {
+                r += Math.Min(1, Shown(before[i * 3], linearProject));
+                g += Math.Min(1, Shown(before[i * 3 + 1], linearProject));
+                b += Math.Min(1, Shown(before[i * 3 + 2], linearProject));
+            }
+            return n == 0 ? Vec3.Zero : new Vec3(r / n, g / n, b / n);
+        }
+
+        /// <summary>A reading as her engine is told it, at <paramref name="strength"/> (0..1): 1 = as it is; less
+        /// = that much of the way from the brightness that leaves her as she is, so half of it moves her by half.</summary>
+        public static Vec3 Told(Vec3 shown, double strength)
+        {
+            strength = Math.Max(0, Math.Min(1, strength));
+            double To(double x) => Reference + (x - Reference) * strength;
+            return new Vec3(To(shown.X), To(shown.Y), To(shown.Z));
         }
 
         /// <summary>Her light's multiplier per channel (linear light) from the colour about her, as shown:

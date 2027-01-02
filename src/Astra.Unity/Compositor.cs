@@ -143,6 +143,9 @@ namespace Astra.Unity
             public long Frames, FramesMax;
             public double Seconds, Degrees, Metres;
             public float SecondsMax, DegreesMax, MetresMax;
+            /// <summary>Draws whose picture ended inside the screen, and by how much of the half screen at most.</summary>
+            public int Short;
+            public double ShortMax;
         }
         AgeTally age;
 
@@ -172,6 +175,18 @@ namespace Astra.Unity
             if (metres > age.MetresMax) age.MetresMax = metres;
         }
 
+        /// <summary>Did the picture just shown reach the edges of the screen, as the shader looks it up
+        /// (<see cref="EdgeLaw"/>); for the <c>[Diagnostics] PictureAge</c> line.</summary>
+        void NoteEdge(in Shot then, Matrix4x4 p, Vec3 r0, Vec3 r1, Vec3 r2)
+        {
+            if (p.m00 == 0 || p.m11 == 0) return;
+            double lacked = EdgeLaw.Reach(r0, r1, r2, (-1 + p.m02) / p.m00, (1 + p.m02) / p.m00, (-1 + p.m12) / p.m11, (1 + p.m12) / p.m11,
+                then.TanX, then.TanY) - 1;
+            if (lacked < 0.002) return;
+            age.Short++;
+            if (lacked > age.ShortMax) age.ShortMax = lacked;
+        }
+
         /// <summary>The share of her newest picture that is not fully transparent, sampled every 5 s
         /// (−1 before the first): 0 means Astra drew an EMPTY picture — she is out of the view it was
         /// drawn for.</summary>
@@ -198,12 +213,32 @@ namespace Astra.Unity
 #if !IL2CPP
             Grade.Failed ??= e => matching.Fail(e, Warn, stopGrade);
 #endif
+            Grade.Strength = Mathf.Clamp01(Settings.Pick(settings.MatchLight, Defaults?.MatchLight));
             matching.Run(readGrade ??= ReadGradeNow, (cam, feet, height, placed), Warn, stopGrade ??= Grade.Stop);
             return Grade.Gain;
         }
 
+        /// <summary>The copy of the camera's picture an adapter's pass is to make, right before she is drawn or
+        /// right <paramref name="after"/> (<see cref="PictureGrade.PassCopy"/>); null = none, for any camera but
+        /// the one she is lit for.</summary>
+        public RenderTexture PictureCopy(Camera cam, bool after) =>
+            !disposed && !matching.Off && cam != null && cam == lightCamera ? Grade.PassCopy(after) : null;
+
+        /// <summary>That copy was made in this frame (<see cref="PictureGrade.PassCopied"/>).</summary>
+        public void PictureCopied(bool after) => Grade.PassCopied(after);
+        Camera lightCamera;
+
+        /// <summary>An adapter's copy failed inside the render and switched itself off: said once by it. Her
+        /// engine is not told the last reading for ever: it lights her by the scene again.</summary>
+        public void PictureCopyFailed(string why)
+        {
+            Grade.LosePass();
+            Warn?.Invoke($"the light about her in the picture is not read any more: {why}");
+        }
+
         void ReadGradeNow((Camera cam, Vector3 feet, float height, bool placed) her)
         {
+            lightCamera = her.cam;
             Grade.Her = her.placed ? PictureGrade.AreaOf(her.cam, her.feet, her.height) : null;
             Grade.Tick();
         }
@@ -748,7 +783,6 @@ namespace Astra.Unity
             // do to the game's own picture is measured, and her light follows it (PictureGrade).
             // The world about her in the same picture moves her light part of the way there (MatchLight).
             Grade.Effects = Settings.Pick(settings.MatchEffects, Defaults?.MatchEffects);
-            Grade.Strength = Mathf.Clamp01(Settings.Pick(settings.MatchLight, Defaults?.MatchLight));
             if (!inside && (Grade.Effects || Grade.Strength > 0f)) matching.Run(attachGrade ??= Grade.Attach, cam, Warn, stopGrade ??= Grade.Stop);
             else Grade.Detach();
             if (attached != cam || attachedEvt != evt)
@@ -896,6 +930,9 @@ namespace Astra.Unity
             if (cam.orthographic) return false;
             if (disposed || Ring == null || !Pick(cam, out var v, out var then)) return false;
             // A cropped frame with nothing of her in this view: no draw at all.
+            // Told of an empty one too: she may come into the next.
+            if (isMain(cam))
+                shots.Shown(then, !v.Shown.Cropped || EdgeLaw.AtEdge(v.Shown.CropX, v.Shown.CropY, v.Shown.CropW, v.Shown.CropH, v.Shown.Width, v.Shown.Height));
             if (v.Picture.Empty)
             {
                 Empty++;
@@ -928,7 +965,6 @@ namespace Astra.Unity
                     return false;
             }
             else if (!Reprojection.Rows(viewThen, herThen, viewNow, herNow, out r0, out r1, out r2, out e)) return false;
-            if (isMain(cam)) NoteAge(then, now);
             b.SetVector(IdRot0, new Vector4((float)r0.X, (float)r0.Y, (float)r0.Z, 0));
             b.SetVector(IdRot1, new Vector4((float)r1.X, (float)r1.Y, (float)r1.Z, 0));
             b.SetVector(IdRot2, new Vector4((float)r2.X, (float)r2.Y, (float)r2.Z, 0));
@@ -938,6 +974,12 @@ namespace Astra.Unity
             // the whole matrix turns the game's depth into metres and her metres into depth.
             var p = cam.projectionMatrix;
             b.SetVector(IdProjNow, new Vector4(p.m00, p.m11, p.m02, p.m12));
+            if (isMain(cam))
+            {
+                NoteAge(then, now);
+                // Her stream alone is moved by itself, not by the camera.
+                if ((v.Shown.Flags & FrameRing.FlagNoBody) == 0) NoteEdge(then, p, r0, r1, r2);
+            }
             var g = GL.GetGPUProjectionMatrix(p, false); // the platform's depth range; y is never flipped here
             b.SetMatrix(IdGpuProj, g);
             b.SetMatrix(IdInvGpuProj, g.inverse);

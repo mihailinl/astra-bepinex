@@ -39,8 +39,11 @@ namespace Astra.Unity
         public ConfigEntry<bool> Shadows;
         public ConfigEntry<string> Flat;
 
+        public ConfigEntry<float> EdgeMargin;
         public ConfigEntry<bool> PictureAge;
         public ConfigEntry<bool> FollowLog;
+        /// <summary>Asked (and written into the file) only where the shared walk's library is.</summary>
+        public System.Func<bool> WalksShared;
         public ConfigEntry<bool> LightLog;
 
         /// <summary>The player's value if they changed it from the foundation's default, else the
@@ -56,6 +59,7 @@ namespace Astra.Unity
         {
             return new Settings
             {
+                WalksShared = () => c.Bind("Follow", "SharedWalk", true, "She goes with you, rests and takes the doors by the walk every game shares (astra_behaviour.dll). Off: by this foundation's own follower.").Value,
                 Enabled = c.Bind("General", "Enabled", true, "Astra in this game. Off lets her go: Astra on the desktop takes her back."),
                 Toggle = c.Bind("General", "Toggle", "F8", "A key (Unity KeyCode name) that hides and shows her; the game keeps her while she is hidden. Empty = none."),
                 Port = c.Bind("Connection", "Port", Bridge.BridgeLink.DefaultPort, "Astra's game-bridge port (WGPU_BRIDGE_PORT)."),
@@ -84,6 +88,8 @@ namespace Astra.Unity
                 // NEW key, so a profile's saved 720 stops applying. Each frame she is in is copied on
                 // the game's main thread until the engine crops to her bounding rect (H4).
                 MaxPictureHeight = c.Bind("Picture", "MaxHeight", 1080, "Her picture's height at most (the game's aspect is kept). Lower = cheaper."),
+                EdgeMargin = c.Bind("Picture", "EdgeMargin", (float)Bridge.EdgeLaw.Margin,
+                    "How much wider than the screen her picture is drawn, so that a quick turn or a step back does not cut her off at the screen's edge while it stands (0.03 = 3 %; at most 0.25); while the camera moves, more. 0 = never."),
                 BeforePostProcessing = c.Bind("Picture", "BeforePostProcessing", true,
                     "URP 2022-2023 and Built-in games: draw her inside the camera, before the game's post-processing, tested against its depth buffer, so walls drawn with any shader hide her and the game's look is on her too. Off = over the finished frame, tested against the depth texture."),
                 BeforeTransparents = c.Bind("Picture", "BeforeTransparents", "auto",
@@ -91,7 +97,7 @@ namespace Astra.Unity
                 MatchEffects = c.Bind("Picture", "MatchEffects", true,
                     "Built-in games where she is drawn after the game's image effects: measure what they do to the game's picture (its colour grading, exposure, tonemapper) and light her the same way. Off = she keeps the light as the scene gives it."),
                 MatchLight = c.Bind("Picture", "MatchLight", 1f,
-                    "Built-in games where she is drawn after the game's image effects: how far the brightness and colour of the game's picture about her move her light (0 = not at all, 1 = all the way, within bounds). A bright room brightens her; a dark place darkens her a little, at no more than half of this."),
+                    "How far the brightness and colour of the game's picture about her move her light (0 = not at all, 1 = all the way). Astra decides what a dark or a bright place does to her, the same in every game. Read in URP 17 and HDRP games, and in Built-in games where she is drawn after the game's image effects; an older Astra: in the last only, where a dark place darkens her a little."),
                 SendLight = c.Bind("Picture", "SendLight", true, "Light her with this game's sun and sky."),
                 Shadows = c.Bind("Picture", "Shadows", true,
                     "Let this game's own lights cast her shadow (a copy of her body that only casts shadows, never drawn)."),

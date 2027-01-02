@@ -4,9 +4,10 @@
 #
 # Usage: tools/pack.sh [IL2CPP interop dir]
 #
-# Four parts compile against assemblies that have no NuGet package. Each one is read from a folder
-# you point at (only read; never copy it into the repository). A part without its folder is LEFT OUT
-# with a warning that says what that costs, so a fresh clone builds everything else:
+# Five parts need something a fresh clone has not got. A part without it is LEFT OUT with a warning
+# that says what that costs, so a fresh clone builds everything else. Four compile against assemblies
+# that have no NuGet package, each read from a folder you point at (only read; never copy it into the
+# repository):
 #   URP17_REF_DIR       the URP 17 adapter (Unity 6 URP): a Unity 6 URP game's <Game>_Data/Managed, or
 #                       a Unity 6 URP project's Library/ScriptAssemblies. Default: the testbed's
 #                       unity/AstraTestbed/Library/ScriptAssemblies, once it has been opened or built.
@@ -17,7 +18,12 @@
 #   IL2CPP_INTEROP_DIR  the IL2CPP plugin (or this script's first argument): a BepInEx/interop folder
 #                       BepInEx 6 generated for an IL2CPP game. Default: the testbed's IL2CPP build's,
 #                       once BepInEx 6 has started it.
-# ASTRA_PACK_REQUIRE="urp17 urp14 hdrp il2cpp" (any of them, or "all") turns a missing part into an
+# The fifth is the walk every game shares, astra_behaviour.dll: astra-reshade's behaviour/, fetched at
+# the commit below and built by its own behaviour/build.sh. It needs clang-cl, and on Linux xwin's CRT
+# and SDK (XWIN):
+#   ASTRA_RESHADE_DIR   a checkout of astra-reshade to build it from instead, for work on the walk
+#                       itself. A build that requires the walk takes no other sources than the commit's.
+# ASTRA_PACK_REQUIRE="urp17 urp14 hdrp il2cpp walk" (any of them, or "all") turns a missing part into an
 # error before anything is built; il2cpp builds that plugin as a release (it refuses an interop that
 # stripped something the foundation uses). Only "all" packs the SDK and the template package as a
 # RELEASE (package version = the foundation's); any other run packs <version>-dev, and a run with no
@@ -25,6 +31,10 @@
 # tools/make-runner-gi.sh is the run that makes a release's packages (CONTRIBUTING.md, "Releasing").
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+WALK_REPO=https://github.com/mihailinl/astra-reshade
+WALK_COMMIT=27002939dc9562a5996f494efe49709e569bb696
+WALK_SOURCES="behaviour runners/redengine/common"
 
 # The older spellings still work: the MSBuild properties UrpRefDir and Il2CppInteropDir.
 URP17=${URP17_REF_DIR:-${UrpRefDir:-}}
@@ -40,7 +50,7 @@ INTEROP=${1:-${IL2CPP_INTEROP_DIR:-${Il2CppInteropDir:-}}}
 abs() { case "$1" in ""|/*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac; }
 URP17=$(abs "$URP17"); URP14=$(abs "$URP14"); HDRP=$(abs "$HDRP"); INTEROP=$(abs "$INTEROP")
 REQUIRE=" ${ASTRA_PACK_REQUIRE:-} "
-[ "$REQUIRE" = " all " ] && REQUIRE=" urp17 urp14 hdrp il2cpp "
+[ "$REQUIRE" = " all " ] && REQUIRE=" urp17 urp14 hdrp il2cpp walk "
 
 # has <dir> <file>…: does the folder hold every one of the files?
 has() { local d=$1; shift; [ -n "$d" ] || return 1; for f; do [ -f "$d/$f" ] || return 1; done; }
@@ -69,6 +79,37 @@ check il2cpp "IL2CPP_INTEROP_DIR (or the first argument) to an IL2CPP game's Bep
   "there is no IL2CPP foundation, and the SDK package carries no net6.0 (IL2CPP) API" \
   "$INTEROP" UnityEngine.CoreModule.dll
 
+# The walk's sources, and that the foundation speaks their version of it.
+walk_sources() {
+  command -v "${CLANG_CL:-clang-cl}" > /dev/null || { echo "no clang-cl (LLVM; CLANG_CL names another)"; return 1; }
+  case "$(uname -s)" in
+    MINGW*|MSYS*) ;;
+    *) [ -d "${XWIN:-$HOME/.xwin}/crt/include" ] || { echo "no MSVC CRT and Windows SDK in ${XWIN:-$HOME/.xwin} (xwin splat --output <dir>, XWIN names it)"; return 1; } ;;
+  esac
+  if [ -z "${ASTRA_RESHADE_DIR:-}" ]; then
+    if ! git -C "$WALK" cat-file -e "$WALK_COMMIT^{commit}" 2> /dev/null; then
+      rm -rf "$WALK"
+      git init -q "$WALK" && git -C "$WALK" fetch -q --depth 1 "$WALK_REPO" "$WALK_COMMIT" || { echo "$WALK_REPO has no $WALK_COMMIT, or no network"; return 1; }
+    fi
+    git -C "$WALK" -c core.autocrlf=false checkout -q -f "$WALK_COMMIT" -- $WALK_SOURCES || return 1
+  elif [[ "$REQUIRE" == *" walk "* ]] && ! { git -C "$WALK" diff --quiet "$WALK_COMMIT" -- $WALK_SOURCES 2> /dev/null \
+      && [ -z "$(git -C "$WALK" status --porcelain -- $WALK_SOURCES)" ]; }; then
+    echo "ASTRA_RESHADE_DIR's $WALK_SOURCES are not commit $WALK_COMMIT's"; return 1
+  fi
+  local is wants
+  is=$(sed -n 's/^#define ASTRA_BEHAVIOUR_VERSION \([0-9]*\).*/\1/p' "$WALK/behaviour/astra_behaviour.h")
+  wants=$(sed -n 's/^.*const int .*[ ]Version = \([0-9]*\);.*$/\1/p' src/Astra.Unity/SharedWalk.cs)
+  [ -n "$is" ] && [ "$is" = "$wants" ] || { echo "the walk is version '$is', src/Astra.Unity/SharedWalk.cs wants '$wants'"; return 1; }
+}
+WALK=$(abs "${ASTRA_RESHADE_DIR:-artifacts/astra-reshade}")
+mkdir -p artifacts
+if why=$(walk_sources 2>&1); then ok[walk]=1
+else
+  msg="no walk to build: $why. Without it [Follow] SharedWalk does nothing: she goes along by the foundation's own follower."
+  if [[ "$REQUIRE" == *" walk "* ]]; then echo "pack.sh: $msg" >&2; exit 1; fi
+  left[walk]=$msg
+fi
+
 dotnet build src/Astra.BepInEx5 -c Release -v q
 # The chain loader (play together with the player's own mods, docs/GAME-INTEGRATION-MANIFEST.md
 # §7): both flavours build independently of everything above — neither references the foundation,
@@ -94,7 +135,7 @@ if [ -n "${ok[il2cpp]:-}" ]; then
 fi
 # The packages are a release only when every part was REQUIRED (and so built).
 RELEASE=true
-for part in urp17 urp14 hdrp il2cpp; do [[ "$REQUIRE" == *" $part "* ]] || RELEASE=false; done
+for part in urp17 urp14 hdrp il2cpp walk; do [[ "$REQUIRE" == *" $part "* ]] || RELEASE=false; done
 SDK_FLAGS=(-p:AstraRelease=$RELEASE -p:AstraSdkIl2Cpp=$([ -n "${ok[il2cpp]:-}" ] && echo true || echo false))
 # artifacts/nuget holds THIS run's two packages and nothing else: an older run's -dev, -mono-dev or
 # release package beside them is one a release could upload by mistake.
@@ -109,6 +150,9 @@ if [ "$found" != "$expected" ]; then
   echo "pack.sh: artifacts/nuget holds '$(echo $found)', not exactly this run's '$(echo $expected)'" >&2
   exit 1
 fi
+
+rm -f artifacts/astra_behaviour.dll
+if [ -n "${ok[walk]:-}" ]; then bash "$WALK/behaviour/build.sh" artifacts/astra_behaviour.dll; fi
 
 # The foundation as it is installed in a game: BepInEx/plugins/Astra/…
 for flavour in mono il2cpp; do
@@ -126,6 +170,7 @@ for flavour in mono il2cpp; do
     mkdir -p "$out"
   fi
   cp $src/Astra.Unity.dll $src/Astra.Bridge.Core.dll $src/astra-item.json "$out/"
+  if [ -n "${ok[walk]:-}" ]; then cp artifacts/astra_behaviour.dll "$out/"; fi
 done
 
 # The chain loader as it goes into a zip's chain/.
@@ -141,7 +186,7 @@ ls -R artifacts | head -40
 # Said LAST, where it is read: what this build left out, and how to get it.
 echo "wrote artifacts/nuget/Astra.Unity.Sdk.$SDK_VERSION.nupkg and Astra.Unity.Templates.$TEMPLATES_VERSION.nupkg$([ $RELEASE = true ] && echo ': a RELEASE' || echo ': prerelease packages, not a release')"
 missing=""
-for part in urp17 urp14 hdrp il2cpp; do
+for part in urp17 urp14 hdrp il2cpp walk; do
   if [ -n "${left[$part]:-}" ]; then missing="$missing $part"; fi
 done
 if [ -n "$missing" ]; then

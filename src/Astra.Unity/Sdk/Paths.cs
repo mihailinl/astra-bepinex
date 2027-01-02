@@ -28,6 +28,13 @@ namespace Astra.Sdk
         bool TryPath(Vector3 from, Vector3 to, List<Vector3> corners);
     }
 
+    /// <summary>A path hint that can tell whether it knows the ground at a point at all: "no way" from where it knows
+    /// none says nothing.</summary>
+    internal interface IGroundHint
+    {
+        bool Knows(Vector3 at);
+    }
+
     /// <summary>Path hints the foundation ships.</summary>
     public static class PathHints
     {
@@ -42,9 +49,11 @@ namespace Astra.Sdk
 #else
         public static IPathHint NavMesh { get; } = new NavMeshHint();
 
-        sealed class NavMeshHint : IPathHint
+        sealed class NavMeshHint : IPathHint, IGroundHint
         {
             bool none;
+
+            public bool Knows(Vector3 at) => !none && NavPath.Near(at, NavPath.HintOptions.Snap);
 
             public bool TryPath(Vector3 from, Vector3 to, List<Vector3> corners)
             {
@@ -177,6 +186,17 @@ namespace Astra.Sdk
                 return true;
             }
             corners.Clear();
+            return false;
+        }
+
+        /// <summary>Whether any mesh of the game is within <paramref name="within"/> metres of the point.</summary>
+        internal static bool Near(Vector3 at, float within)
+        {
+            for (int i = 0, count = NavMesh.GetSettingsCount(); i < count; i++)
+            {
+                var filter = new NavMeshQueryFilter { agentTypeID = NavMesh.GetSettingsByIndex(i).agentTypeID, areaMask = NavMesh.AllAreas };
+                if (NavMesh.SamplePosition(at, out _, within, filter)) return true;
+            }
             return false;
         }
 

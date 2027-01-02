@@ -54,6 +54,7 @@ namespace Astra.Unity
         // IntPtr constructor, which would skip a parameterless one.
         readonly FrameContext frame = new FrameContext(new Her(), new ParamSet(), new Cues());
         readonly FollowBrain follow = new FollowBrain();
+        readonly WallWatch walls = new WallWatch();
         readonly FlatFollower flatFollow = new FlatFollower(); // Driver.Flat.cs
         readonly TrailHint trail = new TrailHint();
         readonly DefaultPlayer defaultPlayer = new DefaultPlayer();
@@ -147,6 +148,14 @@ namespace Astra.Unity
                 frame.HoldImpl = follow.Hold;
                 frame.HaltImpl = follow.Halt;
                 follow.Note = m => log.LogInfo("follow: " + m);
+                string profile = ProfileDir(), library = profile == null ? null : System.IO.Path.Combine(profile, "BepInEx", "plugins", "Astra");
+                if (library != null && SharedWalk.IsIn(library))
+                {
+                    // (switched off it is not loaded either)
+                    bool on = settings.WalksShared();
+                    if (on && SharedWalk.Load(library, m => log.LogWarning(m))) follow.Shared = new SharedWalk();
+                    if (!on || follow.Shared != null) log.LogInfo("the walk every game shares is here" + (on ? ": she walks by it" : ", switched off"));
+                }
                 if (!string.IsNullOrEmpty(settings.Toggle.Value))
                 {
                     try { toggle = (KeyCode)Enum.Parse(typeof(KeyCode), settings.Toggle.Value.Trim(), true); }
@@ -320,6 +329,9 @@ namespace Astra.Unity
                     // Only her rectangle of each picture (flag 128), where this game can copy between
                     // textures on the GPU — a few hundred KB a frame on the main thread, not ~16 MB.
                     link.Crop = Picture.CanTakeCropped;
+                    // A ring that holds the margin past the screen's edge too (EdgeLaw).
+                    link.WantWidth = settings.EdgeMargin.Value > 0 ? EdgeLaw.Want(EdgeLaw.PlainWidth, settings.EdgeMargin.Value) : 0;
+                    link.WantHeight = settings.EdgeMargin.Value > 0 ? EdgeLaw.Want(EdgeLaw.PlainHeight, settings.EdgeMargin.Value) : 0;
                     link.Foundation = AstraSdk.Version;
                     // What it sends, for Astra to show the player, asked at EVERY hello (a reconnect
                     // says the list as it is then): only with an integration (the engine keeps the
@@ -416,9 +428,11 @@ namespace Astra.Unity
             if (!flat) trail.Step(frame);
             frame.Trail = trail;
             frame.Scale = scale;
+            frame.Unit = gameScale;
             frame.OwnPace = gameScale * GaitLaw.PaceAt(playersSize);
             frame.HerHeight = HerHeight * scale;
             frame.CanRest = link != null && link.Names(RestLaw.Cap);
+            frame.CanWave = link != null && link.Names(RestLaw.Back);
             frame.Gather = link?.Gather;
 
             if (integration != null)
@@ -442,10 +456,13 @@ namespace Astra.Unity
                     frame.Follow.FollowStart, frame.Follow.TeleportDistance, frame.DeltaTime);
             GaitLaw.Top = GaitLaw.TopFor(ownRun / GaitLaw.RunTop, frame.Follow.MaxSpeed);
             var brain = integration?.Brain;
+            var stood = her.Position;
             // Astra stands still: so does she, on what carries her, whoever walks her.
             if (still.Step(!flat && wasShown && her.Placed && compositor != null && compositor.HasPicture, compositor?.Pictures ?? 0, Time.unscaledDeltaTime))
                 her.Position += frame.Carried;
             else if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) (flat ? (IBrain)flatFollow : follow).Step(frame);
+            // (what carries her moves her by no step of hers)
+            if (settings.FollowLog.Value && !flat) walls.Step(frame, stood + (her.Carrier != null ? frame.Carried : Vector3.zero), follow.Note);
             if (!Finite(her.Position) || !Finite(her.Facing) || (her.Up.HasValue && !Finite(her.Up.Value)))
             {
                 // Only reachable from the foundation's own follower now (an integration's NaN is
@@ -684,6 +701,7 @@ namespace Astra.Unity
             ringSession = link.Session;
             ring?.Dispose();
             ring = null;
+            shots.RingWidth = shots.RingHeight = 0;
             if (compositor != null) compositor.Ring = null;
             compositor?.Reset();
             shadow?.Reset(0);
@@ -694,6 +712,8 @@ namespace Astra.Unity
             {
                 ring = FrameRing.Open(link.Hello.Shm, settings.RingPath.Value);
                 if (compositor != null) compositor.Ring = ring;
+                shots.RingWidth = ring.MaxWidth;
+                shots.RingHeight = ring.MaxHeight;
                 // Only frames this session publishes; the ones still in the ring are the last engine's.
                 compositor?.Reset(ring.Counter);
                 BonesSession(); // the bones list and revision this session's frames carry
@@ -829,6 +849,7 @@ namespace Astra.Unity
             catch (Exception) { /* closing anyway */ }
             try { CloseLink(); }
             catch (Exception) { /* closing anyway */ }
+            follow.Shared?.Dispose();
             Compat.UnhookAll();
             depth.ReleaseAll();
             StopCapture();

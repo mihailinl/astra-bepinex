@@ -19,7 +19,7 @@ mkdir -p artifacts
 # pack.sh's build output goes to a log; on a failure, its errors are shown. Its SDK and template
 # packages are -dev prereleases (only tools/make-runner-gi.sh's full build makes a release's), and
 # pack.sh empties artifacts/nuget first: for a release, run this script BEFORE make-runner-gi.sh.
-if ! ASTRA_PACK_REQUIRE=il2cpp bash tools/pack.sh "${1:-}" > artifacts/pack-il2cpp.log; then
+if ! ASTRA_PACK_REQUIRE="il2cpp walk" bash tools/pack.sh "${1:-}" > artifacts/pack-il2cpp.log; then
   grep -E ': error ' artifacts/pack-il2cpp.log | sed 's/ \[[^]]*\]$//' | sort -u >&2 || tail -20 artifacts/pack-il2cpp.log >&2
   echo "${0##*/}: tools/pack.sh failed (artifacts/pack-il2cpp.log)" >&2; exit 1
 fi
@@ -50,4 +50,5 @@ printf 'BepInEx 6 (IL2CPP) bleeding-edge build 788 (LGPL-2.1): https://github.co
 cp runner/il2cpp/astra-gi.toml "$Z/astra-gi.toml"
 mkdir -p artifacts && rm -f artifacts/astra-gi-il2cpp.zip
 ( cd "$Z" && zip -qr - . ) > artifacts/astra-gi-il2cpp.zip
+bash tools/check-foundation-compat.sh artifacts/astra-gi-il2cpp.zip || { rm -f artifacts/astra-gi-il2cpp.zip; exit 1; }
 echo "wrote $(pwd)/artifacts/astra-gi-il2cpp.zip ($(unzip -l artifacts/astra-gi-il2cpp.zip | tail -1 | awk '{print $2}') files, sha256 $(sha256sum artifacts/astra-gi-il2cpp.zip | cut -c1-16)…)"

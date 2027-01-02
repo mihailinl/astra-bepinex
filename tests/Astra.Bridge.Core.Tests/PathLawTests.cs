@@ -177,6 +177,18 @@ public class PathLawTests
     }
 
     [Fact]
+    public void No_way_ends_a_walk_to_a_rest_only_where_the_hint_knows_the_ground()
+    {
+        // A ship in the sky: the level's mesh is nowhere near her, the straight way to the glass was looked at.
+        Assert.False(PathLaw.NoWayEnds(toRest: true, known: false));
+        // On the mesh, and no way over it: a gap or a wall it knows of.
+        Assert.True(PathLaw.NoWayEnds(toRest: true, known: true));
+        // A stroll's spot was not looked at so: no way ends it, wherever she is.
+        Assert.True(PathLaw.NoWayEnds(toRest: false, known: false));
+        Assert.True(PathLaw.NoWayEnds(toRest: false, known: true));
+    }
+
+    [Fact]
     public void Corners_are_passed_in_order_once_she_is_near_each()
     {
         var p = Path(0, 0, 0, 4, 0, 0, 4, 0, 4, 8, 0, 4);
