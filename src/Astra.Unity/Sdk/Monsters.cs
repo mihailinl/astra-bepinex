@@ -33,6 +33,12 @@ namespace Astra.Sdk
     {
         internal Action<List<Monster>> MonsterSource;
         internal Func<string, bool> MonsterWords;
+        internal readonly List<Monster> InSight = new List<Monster>();
+
+        /// <summary>The monsters she sees now (her last look, at most a quarter of a second old): within 13 m of
+        /// her, nothing solid between. What her AI may be told of: never one behind a wall. Empty while she is not
+        /// drawn.</summary>
+        public IReadOnlyList<Monster> MonstersInSight => InSight;
 
         /// <summary>
         /// The monsters of this game: <paramref name="list"/> adds each one that is alive and would hurt the player

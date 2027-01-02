@@ -409,9 +409,9 @@ astra.UseMonsters(list =>
 She is alarmed until it has been out of her sight for 4 s, or for 30 s at most when it stays. Meanwhile
 `f.Alarm` is set for your brain: pause her work and put down what she holds, then `if (!f.Wary()) f.Default.Step(f);`:
 she comes to the player and stands by them turned to the monster, or stays where she is when it stands
-between them. Once `f.Alarm` is null she goes on with what she did. Without a brain of your own there is nothing
-to write. A game with a speech bubble of its
-own passes it as `say`.
+between them. Once `f.Alarm` is null she goes on with what she did: `Astra.Bridge.WorkPause` keeps a job of hers
+across the alarm. Without a brain of your own there is nothing to write. A game with a speech bubble of its
+own passes it as `say`. What her AI may be told of is `astra.MonstersInSight`: the ones she sees herself.
 
 ### While you are away from the keyboard
 

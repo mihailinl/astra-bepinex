@@ -36,6 +36,7 @@ namespace Astra.Unity
             if (source == null || flat || !her.Placed || !(frame.Player is PlayerInfo you))
             {
                 alarm.Reset();
+                integration?.InSight.Clear();
                 sinceLook = 0;
                 return;
             }
@@ -46,7 +47,7 @@ namespace Astra.Unity
                 float passed = sinceLook;
                 sinceLook = 0;
                 monsters.Clear();
-                if (!Guarded("monsters", () => { source(monsters); return true; }, () => false)) { alarm.Reset(); return; }
+                if (!Guarded("monsters", () => { source(monsters); return true; }, () => false)) { alarm.Reset(); integration.InSight.Clear(); return; }
                 See(you.Feet);
                 if (alarm.Step(sights, passed)) speaking.Run(() => WarnOf(monsterAt[alarm.Id], you), warn);
             }
@@ -62,6 +63,7 @@ namespace Astra.Unity
         void See(Vector3 yours)
         {
             sights.Clear();
+            integration.InSight.Clear();
             if (monsterAt.Count > 256) monsterAt.Clear();
             var eyes = her.Position + Vector3.up * frame.HerHeight * 0.9f;
             for (int i = 0; i < monsters.Count; i++)
@@ -74,7 +76,11 @@ namespace Astra.Unity
                 int id = m.Body.GetInstanceID();
                 bool seen = metres < OnIt || !frame.Raycast(eyes, to / metres, metres, out var hit)
                     || metres - hit.distance < OnIt || hit.collider != null && hit.collider.transform.IsChildOf(m.Body.transform);
-                if (seen) monsterAt[id] = m.Centre;
+                if (seen)
+                {
+                    monsterAt[id] = m.Centre;
+                    integration.InSight.Add(m);
+                }
                 sights.Add(new AlarmSight { Id = id, Metres = metres, Seen = seen, FromYou = Vector3.Distance(m.Centre, yours) });
             }
         }
