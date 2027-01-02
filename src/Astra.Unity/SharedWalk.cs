@@ -213,10 +213,13 @@ namespace Astra.Unity
 
             var ahead = FollowBrain.Horizontal(p.Forward);
             if (ahead == Vector3.zero) ahead = FollowBrain.Horizontal(f.Camera.transform.forward);
+            // (a player without a CharacterController is always said to stand: on a ladder or in flight that high over her
+            // it is not a floor above, and putting her there would only drop her again)
+            bool stands = p.Grounded && (!her.Placed || Mathf.Abs(off.y) < 3 || f.SupportBelow(p.Feet + Vector3.up * 0.5f, 1.1f, 0.2f, out _));
             var facts = new Behaviour.Facts
             {
                 Dt = f.DeltaTime, Clock = clock, X = p.Feet.z, Y = -p.Feet.x, Z = p.Feet.y, Yaw = Yaw(ahead), Ground = her.Position.y,
-                Size = f.Scale / unit, OwnSize = unit, Seen = 1, OffGround = p.Grounded ? 0 : 1, HasMap = f.Paths != null ? 1 : 0,
+                Size = f.Scale / unit, OwnSize = unit, Seen = 1, OffGround = stands ? 0 : 1, HasMap = f.Paths != null ? 1 : 0,
                 Floorless = her.Placed || f.GroundBelow(p.Feet + Vector3.up * 0.5f, 3f, out _) ? 0 : 1,
             };
             Looks(f, ref facts);

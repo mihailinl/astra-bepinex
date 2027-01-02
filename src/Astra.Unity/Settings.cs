@@ -59,7 +59,7 @@ namespace Astra.Unity
         {
             return new Settings
             {
-                WalksShared = () => c.Bind("Follow", "SharedWalk", false, "For testers: she goes with you by the walk every game shares (astra_behaviour.dll).").Value,
+                WalksShared = () => c.Bind("Follow", "SharedWalk", true, "She goes with you, rests and takes the doors by the walk every game shares (astra_behaviour.dll). Off: by this foundation's own follower.").Value,
                 Enabled = c.Bind("General", "Enabled", true, "Astra in this game. Off lets her go: Astra on the desktop takes her back."),
                 Toggle = c.Bind("General", "Toggle", "F8", "A key (Unity KeyCode name) that hides and shows her; the game keeps her while she is hidden. Empty = none."),
                 Port = c.Bind("Connection", "Port", Bridge.BridgeLink.DefaultPort, "Astra's game-bridge port (WGPU_BRIDGE_PORT)."),
