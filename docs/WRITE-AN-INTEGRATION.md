@@ -41,6 +41,7 @@ Write an integration when the game needs knowledge only code can have:
 | She walks through the game's closed doors (the path map passes through them). | `UseDoors` |
 | The game has states her animations could react to (crouching, underwater, afraid). | `OnFrame` with `f.Params`, and `DeclareParam` |
 | The game animates its player doing something she could do too (climbing, dancing). | `CaptureWhile` ([§12](#12-your-own-animations-and-the-games)) |
+| The game has monsters she should warn you of. | `UseMonsters` |
 | A game event deserves a gesture. | `Cues` |
 | She should show up in mirrors or in-game cameras. | `AlsoDrawInto` (URP games only, for now) |
 | The game's light is unusual (its own day cycle, darker than most). | `UseSun`, `UseLook` |
@@ -390,6 +391,27 @@ most. With no way, a hint that throws, or a jump on the way, she walks straight 
 to you while she is held up, or a way round longer than twice the teleport distance, she goes to you in
 her puff. A brain that walks her itself reads the hint as `f.Paths`, and `NavPath` (Mono games) has the
 NavMesh queries behind it: `Find`, `Floor`, `Straight`, `Explain`.
+
+### Monsters: `UseMonsters`
+
+List the game's living monsters that would hurt the player, and she warns of them by one rule, the same in
+every game (`src/Astra.Bridge.Core/AlarmLaw.cs`): she notices one within 10 m of her that nothing solid hides
+from her, and says where it is in a few ready words over her head, without the AI. Once per monster (again
+after a minute at the soonest), never two warnings within 20 s, never the same words twice running.
+
+```csharp
+astra.UseMonsters(list =>
+{
+    foreach (var e in MyGame.LivingEnemies()) list.Add(new Monster(e, e.Centre));
+});
+```
+
+She is alarmed until it has been out of her sight for 4 s, or for 30 s at most when it stays. Meanwhile
+`f.Alarm` is set for your brain: pause her work and put down what she holds, then `if (!f.Wary()) f.Default.Step(f);`:
+she comes to the player and stands by them turned to the monster, or stays where she is when it stands
+between them. Once `f.Alarm` is null she goes on with what she did. Without a brain of your own there is nothing
+to write. A game with a speech bubble of its
+own passes it as `say`.
 
 ### While you are away from the keyboard
 
