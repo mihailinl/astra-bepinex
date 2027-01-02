@@ -15,10 +15,10 @@ namespace Astra.Unity
         internal const string Lib = "astra_behaviour";
         const CallingConvention C = CallingConvention.Cdecl;
         [StructLayout(LayoutKind.Sequential)] internal struct Game { public double Keep, FollowStart, RoamRadius, TopSpeed, RunOff, Calm, Jog, Over, Teleport, Behind, Aside; public uint SpotEvery, WayEvery, Chance, Waits; }
-        [StructLayout(LayoutKind.Sequential)] internal struct Facts { public double Dt, Clock, X, Y, Z, Yaw, Ground, Size, OwnSize; public int Seen, OffGround, HasMap, Floorless, Held, Barred; public double HoldX, HoldY; public int Carried, Pad; public double FloorX, FloorY, FloorZ, FloorYaw; public int Rests, Waves, Busy, HasEye; public double EyeX, EyeY, EyeZ, View, Tilt, HalfTall, HalfWide, Haste; public int Only, Pad2; }
+        [StructLayout(LayoutKind.Sequential)] internal struct Facts { public double Dt, Clock, X, Y, Z, Yaw, Ground, Size, OwnSize; public int Seen, OffGround, HasMap, Floorless, Held, Barred; public double HoldX, HoldY; public int Carried, Edges; public double FloorX, FloorY, FloorZ, FloorYaw; public int Rests, Waves, Busy, HasEye; public double EyeX, EyeY, EyeZ, View, Tilt, HalfTall, HalfWide, Haste; public int Only, Pad2; }
         [StructLayout(LayoutKind.Sequential)] internal struct Question { public int Number, What, ByMap, Walks; public double X, Y, Z, ToX, ToY, ToZ; public int Line, Pad; }
         [StructLayout(LayoutKind.Sequential)] internal struct Answer { public int Number, Says; public double X, Y, Left, Z; }
-        [StructLayout(LayoutKind.Sequential)] internal struct Want { public int Moves, Put; public double X, Y, Z, StepX, StepY; public int Rests, Pad; }
+        [StructLayout(LayoutKind.Sequential)] internal struct Want { public int Moves, Put; public double X, Y, Z, StepX, StepY; public int Rests, Edge; public double AcrossX, AcrossY; }
         [StructLayout(LayoutKind.Sequential)] internal struct Went { public double X, Y, Z; }
         [StructLayout(LayoutKind.Sequential)] internal struct Stride { public double X, Y, Z, Yaw, Vx, Vy; }
         [StructLayout(LayoutKind.Sequential)] internal struct Her { public double X, Y, Z, Yaw, Vx, Vy, Speed; public int Placed, Mode, Vanished, Appeared, Settled, Pad; public double ToX, ToY; public int Said0, Said1, Said2, Said3; }
@@ -47,7 +47,7 @@ namespace Astra.Unity
     sealed class SharedWalk : IDisposable
     {
         const float Radius = 0.25f, Height = 1.6f, StepUp = FootingLaw.StepUp, Skin = 0.02f, Lift = 0.5f;
-        const int Knows = 1, Free = 2, Clears = 4, Leads = 5, Line = 6, Stands = 0, Follows = 1, Version = 4;
+        const int Knows = 1, Free = 2, Clears = 4, Leads = 5, Line = 6, Ends = 7, Stands = 0, Follows = 1, Version = 5;
         // A line's: what she can stand on, anything solid, a wall that stays.
         const int Floor = 0, Wall = 2;
 
@@ -218,7 +218,7 @@ namespace Astra.Unity
             bool stands = p.Grounded && (!her.Placed || Mathf.Abs(off.y) < 3 || f.SupportBelow(p.Feet + Vector3.up * 0.5f, 1.1f, 0.2f, out _));
             var facts = new Behaviour.Facts
             {
-                Dt = f.DeltaTime, Clock = clock, X = p.Feet.z, Y = -p.Feet.x, Z = p.Feet.y, Yaw = Yaw(ahead), Ground = her.Position.y,
+                Dt = f.DeltaTime, Clock = clock, X = p.Feet.z, Y = -p.Feet.x, Z = p.Feet.y, Yaw = Yaw(ahead), Ground = her.Position.y, Edges = 1,
                 Size = f.Scale / unit, OwnSize = unit, Seen = 1, OffGround = stands ? 0 : 1, HasMap = f.Paths != null ? 1 : 0,
                 Floorless = her.Placed || f.GroundBelow(p.Feet + Vector3.up * 0.5f, 3f, out _) ? 0 : 1,
             };
@@ -283,6 +283,8 @@ namespace Astra.Unity
                     if (nearer > mine) step = Slide(f, step - toYou * nearer);
                     if (Vector3.Dot(step, toYou) > mine) step = Vector3.zero;
                 }
+                // Where the ground ends beside you never off it, unless you are down there.
+                if (want.Edge != 0 && mode == Follows && feet.AirTime <= 0 && p.Feet.y > her.Position.y - 1) step = AlongEdge(f, step, Here(want.AcrossX, want.AcrossY, 0), p.Feet, s.KeepDistance);
                 // Strolling or halting, never off the ground she stands on.
                 if (mode == Follows || step.sqrMagnitude < 1e-8f || FollowBrain.WalkableTo(f, feet, her.Position, her.Position + step))
                     her.Position += step;
@@ -521,8 +523,45 @@ namespace Astra.Unity
                     // After you she may drop off a ledge; a place beside you, and a stroll, is on the ground all the way.
                     bool grounded = (mode != 0 && mode != Follows) || (at - you).sqrMagnitude < 1e-4f;
                     return Clear(f, at, to, past: (at - you).sqrMagnitude >= 1e-4f) && (!grounded || FollowBrain.WalkableTo(f, feet, at, to));
+                case Ends: return EndsBefore(f, at, Here(o.ToX, o.ToY, o.ToZ));
                 default: return false;
             }
+        }
+
+        /// <summary>Whether the ground ends between you and a place beside you. What her body would be stopped by is as far as
+        /// it is looked at: behind the wall of a corridor there may be nothing at all, and she does not get there.</summary>
+        bool EndsBefore(FrameContext f, Vector3 you, Vector3 place)
+        {
+            var way = new Vector3(place.x - you.x, 0, place.z - you.z);
+            float far = way.magnitude;
+            if (far < 1e-3f) return false;
+            way /= far;
+            // (a ray too: the capsule does not see a wall you stand so close to that it begins in it)
+            if (f.Raycast(you + Vector3.up * 1.2f, way, far, out var hit)) far = hit.distance;
+            if (f.CapsuleCast(you + Vector3.up * (StepUp + Radius), you + Vector3.up * (Height - Radius), Radius, way, far, out hit)) far = Mathf.Min(far, hit.distance);
+            return !FollowBrain.WalkableTo(f, feet, you, you + way * far);
+        }
+
+        /// <summary>Her step, or, when it would take her off the ground, one along the edge: turned as little as will do,
+        /// toward her line first, and as much shorter, at last right across to that line. None will, or only
+        /// one into your personal space, where she did not mean to go: she waits.</summary>
+        Vector3 AlongEdge(FrameContext f, Vector3 step, Vector3 across, Vector3 you, float keep)
+        {
+            var at = f.Her.Position;
+            if (step.sqrMagnitude < 1e-8f || FollowBrain.WalkableTo(f, feet, at, at + step)) return step;
+            var toYou = new Vector3(you.x - at.x, 0, you.z - at.z);
+            float most = Mathf.Max(0, Vector3.Dot(step, toYou)) + 1e-5f;
+            bool near = toYou.sqrMagnitude < keep * keep;
+            bool Goes(Vector3 to) => (!near || Vector3.Dot(to, toYou) <= most) && FollowBrain.WalkableTo(f, feet, at, at + to);
+            float toward = Vector3.Cross(step, across).y < 0 ? -1 : 1;
+            for (int turned = 20; turned <= 60; turned += 20)
+                for (int side = 1; side >= -1; side -= 2)
+                {
+                    var along = Slide(f, Quaternion.AngleAxis(toward * side * turned, Vector3.up) * step * Mathf.Cos(turned * Mathf.Deg2Rad));
+                    if (along.sqrMagnitude > 1e-8f && Goes(along)) return along;
+                }
+            across = Slide(f, across);
+            return Goes(across) ? across : Vector3.zero;
         }
 
         /// <summary>A place she may appear at the first time: nothing between it and your chest, ground within a metre of
