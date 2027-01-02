@@ -217,9 +217,10 @@ Releases are the maintainers' job; you rarely need this.
    template to that release in one step: `<AstraVersion>` in its `.csproj`, the release's digests in
    its `tools/fetch.sh`, and the range in its `astra-item.toml`. Until then the template builds
    against the release before, which is what its users can download.
-6. Prepare the update of every integration we maintain the same day: each zip bundles its own
-   foundation, so nothing of this release reaches that game's players before the integration's own
-   release ([how](docs/WRITE-AN-INTEGRATION.md#9-release-it-on-github)).
+6. Prepare the update of every integration we maintain the same day. Each zip bundles its own
+   foundation, and only an Astra that reads the zip's `[integration.foundation]` puts this release in
+   that copy's place: the other players get it with the integration's own release
+   ([how](docs/WRITE-AN-INTEGRATION.md#9-release-it-on-github)).
 
 ### The testbed
 

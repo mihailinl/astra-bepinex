@@ -90,10 +90,12 @@ both.
 
   Where the foundation is an item of its own, an update replaces one folder and the integration picks
   it up at the next game start, without being rebuilt. **An integration released as an
-  `astra-gi.zip` does not get it that way**: the zip bundles the foundation
-  ([`GAME-INTEGRATION-MANIFEST.md`](GAME-INTEGRATION-MANIFEST.md) §5), and one game has one profile,
-  so its players keep the bundled one until the integration itself is released again. So a foundation
-  release is followed by a release of every integration we maintain
+  `astra-gi.zip` bundles its own copy**
+  ([`GAME-INTEGRATION-MANIFEST.md`](GAME-INTEGRATION-MANIFEST.md) §5). When the zip names that copy
+  (`[integration.foundation]`), an Astra that reads the table may put a newer release of the same
+  major version in its place. Under an older Astra, or with a zip that does not name it, players keep
+  the bundled copy until the integration itself is released again. So a foundation release is still
+  followed by a release of every integration we maintain
   ([`CONTRIBUTING.md`](../CONTRIBUTING.md#releasing)).
 - **Template:** `dotnet new astra-integration --game "PEAK" --runtime mono` scaffolds the csproj, the
   plugin class and the item manifest (`astra-item.toml`). It does not yet make the release manifest
