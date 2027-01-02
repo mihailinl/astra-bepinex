@@ -14,8 +14,9 @@ namespace Astra.Unity
         const float LookEvery = 0.25f;
         /// <summary>The words stay this long, seconds.</summary>
         const float WordsFor = 3.5f;
-        /// <summary>Something met this near a monster's middle is the monster (or what it holds), metres.</summary>
-        const float OnIt = 0.5f;
+        /// <summary>Something met this near a monster's middle is no wall before it, metres: less than a thin wall
+        /// and half a small monster, or she would see one that walks along the other side.</summary>
+        const float OnIt = 0.15f;
 
         readonly AlarmLaw alarm = new AlarmLaw();
         readonly List<Monster> monsters = new List<Monster>();
@@ -24,7 +25,9 @@ namespace Astra.Unity
         float sinceLook;
         string lastWords;
         SpeechBubble bubble;
+        readonly Feature listing = new Feature("the game's list of monsters");
         readonly Feature speaking = new Feature("her warning of monsters");
+        readonly Feature gameWords = new Feature("the game's own way to show her words");
 
         internal static void Warn(string m) => log?.LogWarning(m);
 
@@ -33,7 +36,7 @@ namespace Astra.Unity
         {
             frame.Alarm = null;
             var source = integration?.MonsterSource;
-            if (source == null || flat || !her.Placed || !(frame.Player is PlayerInfo you))
+            if (source == null || listing.Off || flat || !her.Placed || !(frame.Player is PlayerInfo you))
             {
                 alarm.Reset();
                 integration?.InSight.Clear();
@@ -47,9 +50,10 @@ namespace Astra.Unity
                 float passed = sinceLook;
                 sinceLook = 0;
                 monsters.Clear();
-                if (!Guarded("monsters", () => { source(monsters); return true; }, () => false)) { alarm.Reset(); integration.InSight.Clear(); return; }
+                // Its own fault, and only this goes off with it: her brain and the work in her hands go on.
+                if (!listing.Run(source, monsters, warn)) monsters.Clear();
                 See(you.Feet);
-                if (alarm.Step(sights, passed)) speaking.Run(() => WarnOf(monsterAt[alarm.Id], you), warn);
+                if (alarm.Step(sights, passed)) SayIt(you);
             }
             if (!alarm.On || !monsterAt.TryGetValue(alarm.Id, out var at)) return;
             frame.Alarm = new MonsterAlarm
@@ -58,6 +62,9 @@ namespace Astra.Unity
                 InTheWay = AlarmLaw.InTheWay(her.Position.x, her.Position.z, you.Feet.x, you.Feet.z, at.x, at.z),
             };
         }
+
+        // Apart from StepMonsters: what its lambda holds is made only when she speaks.
+        void SayIt(PlayerInfo you) => speaking.Run(() => WarnOf(monsterAt[alarm.Id], you), warn);
 
         /// <summary>How far each is from her, and whether anything stands between it and her eyes.</summary>
         void See(Vector3 yours)
@@ -94,7 +101,8 @@ namespace Astra.Unity
             lastWords = words;
             log.LogInfo($"monster: she warns of one {Vector3.Distance(at, her.Position):0.0} m from her, {Vector3.Distance(at, you.Feet):0.0} m from the player");
             var own = integration?.MonsterWords;
-            if (own != null && Guarded("monster words", () => own(words), () => false)) return;
+            bool shown = false;
+            if (own != null && gameWords.Run(() => shown = own(words), warn) && shown) return;
             if (bubble == null)
             {
                 bubble = gameObject.AddComponent<SpeechBubble>();

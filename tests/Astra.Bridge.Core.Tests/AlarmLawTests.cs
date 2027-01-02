@@ -125,6 +125,24 @@ public class AlarmLawTests
         Assert.True(law.On);
     }
 
+    /// <summary>One alarm handed from monster to monster: she does not start for her work between them.</summary>
+    [Fact]
+    public void Patience_with_one_monster_does_not_send_her_back_past_another()
+    {
+        var two = new[] { At(1, 4), At(2, 6) };
+        Look(1, two);
+        bool was = false;
+        for (float s = 0; s < AlarmLaw.Patience * 2 - 3; s += Dt)
+        {
+            Look(Dt, two);
+            Assert.True(law.On);
+            was |= law.Id == 2;
+        }
+        Assert.True(was);
+        Look(6, two);
+        Assert.False(law.On);
+    }
+
     [Fact]
     public void A_new_level_forgets_the_monsters_and_keeps_the_pause()
     {

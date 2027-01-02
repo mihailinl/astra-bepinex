@@ -77,6 +77,7 @@ namespace Astra.Bridge
                 else k.SeenFor += Math.Min(dt, now - k.LastSeen);
                 k.LastSeen = now;
                 k.FromYou = m.FromYou;
+                if (k.Alarming >= Patience) k.Used = true; // the next nearest, if any, alarms her at once
                 if (k.Used || k.SeenFor < Sure) continue;
                 if (m.Metres > Near && !(On && k.Alarming > 0)) continue;
                 if (m.Metres >= best) continue;
@@ -96,8 +97,7 @@ namespace Astra.Bridge
             {
                 var k = known[Id];
                 k.Alarming += dt;
-                if (k.Alarming > Patience) { k.Used = true; On = false; }
-                else if (best < float.MaxValue && k.FromYou <= Tell && now - said >= Pause && now - k.Said >= Again)
+                if (best < float.MaxValue && k.FromYou <= Tell && now - said >= Pause && now - k.Said >= Again)
                 {
                     said = k.Said = now;
                     warn = true;
