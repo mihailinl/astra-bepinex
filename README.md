@@ -105,6 +105,7 @@ change the DEFAULTS; a value you change here always wins:
 | Follow | `PlayerObject` | *(auto)* | the GameObject she follows; auto = the game's integration, else the nearest object tagged `Player`, else the camera |
 | Follow | `KeepDistance` / `FollowStart` / `TeleportDistance` / `MaxSpeed` / `RoamRadius` | 1.6 / 3.5 / 30 / 7 / 5 | how she follows: her personal space, how far you walk off before she comes along, when she appears instead, her top speed, how far she wanders while you stand (0 = never) |
 | Follow | `GroundLayers` | *(all)* | layers she walks on and bumps into |
+| Follow | `SharedWalk` | `true` | she goes with you, rests and takes the doors by the walk every game with Astra shares (`astra_behaviour.dll`, in the foundation's zip); `false`, or no such file: by this foundation's own follower |
 | Picture | `DepthBias` / `DepthSoftness` | 0.03 / 0.02 | the depth test, in metres |
 | Picture | `ColourSpace` | `auto` | `linear`/`gamma` if she looks too dark or washed out |
 | Picture | `MaxHeight` | 1080 | her picture's resolution (the engine's maximum; with an engine that crops — 0.2.1+ — only her rectangle of it is copied) |
