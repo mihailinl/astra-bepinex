@@ -171,7 +171,7 @@ static class Cases
     }
 
     /// <summary>Where the follower's own walk is known to do worse; it stays as it is beside the shared one.</summary>
-    static readonly string[] OwnDoesNot = { "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves", "rest: on a moving floor", "rest: a drop near", "rest: the game is paused" };
+    static readonly string[] OwnDoesNot = { "the player climbs on a roof", "a moving floor with the player, who", "the first time, on a narrow beam", "a truck the physics moves", "rest: on a moving floor", "rest: a drop near", "rest: the game is paused" };
 
     static readonly List<(string Name, Func<Walk> Set)> All = new List<(string, Func<Walk>)>
     {
@@ -308,8 +308,29 @@ static class Cases
         }),
     };
 
+    /// <summary>The player goes three seconds, stops and rises: to hang there, or on a roof beside.</summary>
+    static Walk Up(float high, bool roof)
+    {
+        var w = Level();
+        w.Paths = null;
+        w.Lasts = 30;
+        if (roof) World.Height = (x, z) => z > 6 ? high : 0;
+        w.Each = k =>
+        {
+            k.Go = k.T < 3 ? new Vector3(0, 0, 1.5f) : Vector3.zero;
+            if (k.T <= 6) return;
+            k.Feet.y = Mathf.Min(high, k.Feet.y + 1.5f * Dt);
+            if (roof && k.Feet.y >= high && k.Feet.z < 8) k.Go = new Vector3(0, 0, 1.5f);
+        };
+        w.Judge = k => roof ? (k.Her.Position.y < high - 1 ? "left under the roof" : null) : k.Out > 0 ? $"{k.Out} puffs to a player in the air" : null;
+        return w;
+    }
+
     static readonly List<(string Name, Func<Walk> Set)> Settings = new List<(string, Func<Walk>)>
     {
+        ("the player hangs 4 m over her, said to stand", () => Up(4, false)),
+        ("the player hangs 7.5 m over her, said to stand", () => Up(7.5f, false)),
+        ("the player climbs on a roof 4 m over her", () => Up(4, true)),
         ("the game's own top speed, lower than her run", () =>
         {
             var w = Level();
