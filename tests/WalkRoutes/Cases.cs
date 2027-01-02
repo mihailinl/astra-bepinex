@@ -134,6 +134,8 @@ static class Cases
         internal Func<float, bool> Gone; // (a frame without the player)
         internal Func<Walk, string> Judge;
         internal float Lasts = 20;
+        /// <summary>Her size, as the player set it.</summary>
+        internal float Size = 1;
         /// <summary>Her engine has her rests, and the wave; where the player looks when not ahead; a mod holds her now.</summary>
         internal bool Rests, Waves = true, Done;
         internal Vector3? View;
@@ -332,6 +334,29 @@ static class Cases
             w.Judge = k => k.Puts > 0 ? $"put {k.Puts} times" : strolled < 1 ? "never strolled" : after > 0.1f ? $"strolled {after:0.0} m all the same" : null;
             return w;
         }),
+        ("a mod changes her numbers as she goes and in her puff", () =>
+        {
+            var w = Level();
+            w.Each = k =>
+            {
+                Meddle(k);
+                k.Go = k.T > 1 && k.T < 4 ? new Vector3(0, 0, 2) : Vector3.zero;
+                if (k.T > 5 && k.Feet.z < 40) k.Feet += new Vector3(0, 0, 50);
+            };
+            w.Judge = k => k.Out != 1 || k.Puts != 1 ? $"went {k.Out} times, came {k.Puts} times" : k.NearAt < 0 ? "never came" : null;
+            return w;
+        }),
+        ("rest: a mod changes her numbers as she rests", () => Away((k, t) => Meddle(k), k => k.Then(RestLaw.End) >= 0 ? "got up" : null, 20)),
+        ("small, and the game's own top speed above hers", () =>
+        {
+            var w = Level();
+            w.Size = 0.5f;
+            w.Follow.MaxSpeed = 3;
+            w.Each = k => k.Go = k.T > 1 && k.T < 10 ? new Vector3(0, 0, 2.5f) : Vector3.zero;
+            float own = GaitLaw.TopFor(GaitLaw.PaceAt(w.Size), w.Follow.MaxSpeed);
+            w.Judge = k => k.Puts > 0 ? $"put {k.Puts} times" : k.Fastest < own - 0.1f || k.Fastest > w.Follow.MaxSpeed + 0.1f ? $"{k.Fastest:0.0} m/s, her own top is {own:0.0}" : k.NearAt < 0 ? "never came" : null;
+            return w;
+        }),
         ("the shared walk fails as she walks", () => Failing(k => k.T > 3, k => k.Puts > 0 ? $"put {k.Puts} times" : k.Turned > 20 ? $"turned {k.Turned:0} degrees in a frame" : null)),
         ("the shared walk fails before she is there", () => Failing(k => true, k => k.Puts > 0 ? $"put {k.Puts} times" : k.CameAt > 1 ? $"only there after {k.CameAt:0.0} s" : null)),
         ("the shared walk fails in her puff", () =>
@@ -352,6 +377,14 @@ static class Cases
             return w;
         }),
     };
+
+    /// <summary>A mod that sets other numbers for her twice a second.</summary>
+    static void Meddle(Walk k)
+    {
+        bool odd = (int)(k.T * 2) % 2 > 0;
+        k.Follow.MaxSpeed = odd ? 6 : 7;
+        k.Follow.RoamRadius = odd ? 4 : 5;
+    }
 
     static Walk Failing(Func<Walk, bool> when, Func<Walk, string> judge)
     {
@@ -610,7 +643,9 @@ static class Cases
             f.Paths = w.Paths;
             f.Doors = w.Door;
             f.Follow = w.Follow;
-            GaitLaw.Top = GaitLaw.TopFor(1, w.Follow.MaxSpeed); // (the driver's)
+            f.Scale = w.Size;
+            f.OwnPace = GaitLaw.PaceAt(w.Size);
+            GaitLaw.Top = GaitLaw.TopFor(f.OwnPace, w.Follow.MaxSpeed); // (the driver's)
             if (failed == 0 && w.Fails != null && w.Fails(w)) f.Camera.Fails = true;
             Time.frameCount++;
             Time.realtimeSinceStartup = Time.unscaledTime = Time.time += Dt;

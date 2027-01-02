@@ -207,7 +207,7 @@ namespace Astra.Unity
             else if (failed.Settling) doneLeft = PuffDone;
             try { failed.Dispose(); }
             catch (System.Exception) { /* failed already */ }
-            AstraSdk.Warn?.Invoke($"the walk every game shares failed ({e.GetType().Name}: {e.Message}); she goes with you by the foundation's own");
+            AstraSdk.Warn?.Invoke($"the walk every game shares failed; she goes with you by the foundation's own: {e}");
         }
 
         /// <summary>A frame the shared walk has: no puff of this one's is under way, and no stream of hers.</summary>

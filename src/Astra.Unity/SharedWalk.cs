@@ -25,6 +25,7 @@ namespace Astra.Unity
         [DllImport(Lib, CallingConvention = C)] internal static extern int astra_behaviour_version();
         [DllImport(Lib, CallingConvention = C)] internal static extern IntPtr astra_behaviour_new(ref Game game);
         [DllImport(Lib, CallingConvention = C)] internal static extern void astra_behaviour_free(IntPtr b);
+        [DllImport(Lib, CallingConvention = C)] internal static extern void astra_behaviour_set(IntPtr b, ref Game game);
         [DllImport(Lib, CallingConvention = C)] internal static extern void astra_behaviour_here(IntPtr b, ref Stride at);
         [DllImport(Lib, CallingConvention = C)] internal static extern void astra_behaviour_gone(IntPtr b);
         [DllImport(Lib, CallingConvention = C)] internal static extern int astra_behaviour_ask(IntPtr b, ref Facts facts, [Out] Question[] q, int most);
@@ -46,7 +47,7 @@ namespace Astra.Unity
     sealed class SharedWalk : IDisposable
     {
         const float Radius = 0.25f, Slim = 0.2f, Height = 1.6f, StepUp = FootingLaw.StepUp, Skin = 0.02f, Lift = 0.5f;
-        const int Knows = 1, Free = 2, Clears = 4, Leads = 5, Line = 6, Stands = 0, Follows = 1, Version = 3;
+        const int Knows = 1, Free = 2, Clears = 4, Leads = 5, Line = 6, Stands = 0, Follows = 1, Version = 4;
         // A line's: what she can stand on, anything solid, a wall that stays.
         const int Floor = 0, Wall = 2;
 
@@ -70,7 +71,6 @@ namespace Astra.Unity
         const int Play = 6;
 
         IntPtr b;
-        Behaviour.Game game;
         double clock = 1;
         int vanished, appeared, settled, mode, lastFrame = -10;
         // Her way to where she goes, and how long the one to you is; the doors and the bodies on it.
@@ -167,23 +167,15 @@ namespace Astra.Unity
             var s = f.Follow;
             // (her size is the library's to fit: the game's own numbers)
             float wider = Mathf.Max(f.Wider, 1), unit = Mathf.Max(f.Unit, 1e-3f);
-            // (...and her run, which it scales by that size; smaller than usual she may hurry up to her usual one)
-            float own = Mathf.Max(f.OwnPace, unit), keep = s.KeepDistance / wider;
+            float keep = s.KeepDistance / wider;
             var set = new Behaviour.Game
             {
                 Keep = keep, FollowStart = s.FollowStart / wider, RoamRadius = s.RoamRadius > 0 ? s.RoamRadius - s.KeepDistance + keep : -1, Teleport = s.TeleportDistance,
-                TopSpeed = GaitLaw.TopFor(own, s.MaxSpeed) / own, RunOff = 2.5, Over = 1, Behind = -1.953, Aside = 1.639, Chance = chance, Waits = 1,
+                TopSpeed = GaitLaw.RunTop, RunOff = 2.5, Over = 1, Behind = -1.953, Aside = 1.639, Chance = chance, Waits = 1,
             };
-            if (b == IntPtr.Zero || Math.Abs(game.Keep - set.Keep) > 0.01 || Math.Abs(game.FollowStart - set.FollowStart) > 0.01 || Math.Abs(game.Teleport - set.Teleport) > 0.01
-                || Math.Abs(game.RoamRadius - set.RoamRadius) > 0.01 || Math.Abs(game.TopSpeed - set.TopSpeed) > 0.1)
-            {
-                Dispose();
-                game = set;
-                b = Behaviour.astra_behaviour_new(ref game);
-                Gone = Settling = false;
-                vanished = appeared = settled = mode = 0;
-                lastFrame = -10;
-            }
+            // (a mod may change them as she goes)
+            if (b == IntPtr.Zero) b = Behaviour.astra_behaviour_new(ref set);
+            else Behaviour.astra_behaviour_set(b, ref set);
             var off = p.Feet - her.Position;
             if (f.Newcomer && (Flat(off) > s.TeleportDistance || Mathf.Abs(off.y) > s.TeleportDistance)) her.Placed = false;
             f.Newcomer = false;
@@ -274,6 +266,8 @@ namespace Astra.Unity
             else if (want.Moves != 0)
             {
                 var wanted = Here(want.StepX, want.StepY, 0);
+                // (the game's own top: no size of hers makes it lower)
+                if (s.MaxSpeed > 0) wanted = Vector3.ClampMagnitude(wanted, s.MaxSpeed * Mathf.Min(f.DeltaTime, 0.1f));
                 var step = Slide(f, wanted);
                 // Along a wall no step turns toward you in your personal space, where she asked for none.
                 var toYou = new Vector3(p.Feet.x - her.Position.x, 0, p.Feet.z - her.Position.z);
