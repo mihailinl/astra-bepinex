@@ -26,6 +26,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NEARER = 0.05 # m nearer to the player than she was as they stand: she comes to them
 WHAT = {
     "top": "her fastest, m/s",
     "far": "the farthest she was from the player, m",
@@ -52,7 +53,7 @@ def measure(route, x):
     """One walk of one route: x is its moments (t, player-x, player-y, her-x, her-y, puts)."""
     apart = [math.hypot(a[3] - a[1], a[4] - a[2]) for a in x]
     top = sets_off = in_wall = 0
-    going, stood, close, stopped = False, 0.0, 99.0, 0
+    going, stood, close, stopped, away = False, 0.0, 99.0, 0, 0.0
     for k in range(1, len(x)):
         a, b = x[k - 1], x[k]
         dt, put = b[0] - a[0], b[5] != a[5]
@@ -67,7 +68,9 @@ def measure(route, x):
             stood, stopped = 0.0, k
         else:
             stood += dt
-        if stood > 1 and apart[k] < apart[k - 1] - 1e-3 and not put:
+        # (they may have stopped right beside her themselves, and her first steps away from there are round them)
+        away = max(away, apart[k]) if stood > 1 and not put else apart[k]
+        if apart[k] < min(apart[k - 1] - 1e-3, away - NEARER):
             close = min(close, apart[k])
     back = next((x[k][0] - x[stopped][0] for k in range(stopped, len(x)) if apart[k] < 4), 99)
     return {"top": top, "far": max(apart), "puts": x[-1][5], "back": back, "close": close, "sets_off": sets_off, "in_wall": in_wall}
