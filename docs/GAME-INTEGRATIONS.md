@@ -74,7 +74,7 @@ removed. Mono and IL2CPP expose the SAME API: the runtime differences stay insid
 `Compat`. An integration builds against Mono or IL2CPP, because a game is one or the other, never
 both.
 
-## 3. Packaging: no copied code, updates without republishing
+## 3. Packaging: no copied code
 
 - **Compile time:** the NuGet package `Astra.Unity.Sdk` holds the foundation's reference assembly for
   both runtimes. `lib/netstandard2.0` is Mono and `lib/net6.0` is IL2CPP, and NuGet picks by the
@@ -88,9 +88,15 @@ both.
     minimum version;
   - its marketplace manifest (`requires`, §4), which makes the installer bring the foundation along.
 
-  A foundation update replaces one folder and every integration picks it up at the next game start,
-  without being rebuilt or republished. That is the "update the foundation, every game benefits"
-  property.
+  Where the foundation is an item of its own, an update replaces one folder and the integration picks
+  it up at the next game start, without being rebuilt. **An integration released as an
+  `astra-gi.zip` bundles its own copy**
+  ([`GAME-INTEGRATION-MANIFEST.md`](GAME-INTEGRATION-MANIFEST.md) §5). When the zip names that copy
+  (`[integration.foundation]`), an Astra that reads the table may put a newer release of the same
+  major version in its place. Under an older Astra, or with a zip that does not name it, players keep
+  the bundled copy until the integration itself is released again. So a foundation release is still
+  followed by a release of every integration we maintain
+  ([`CONTRIBUTING.md`](../CONTRIBUTING.md#releasing)).
 - **Template:** `dotnet new astra-integration --game "PEAK" --runtime mono` scaffolds the csproj, the
   plugin class and the item manifest (`astra-item.toml`). It does not yet make the release manifest
   (`astra-gi.toml`) or a CI workflow: the published integrations' are copied instead
